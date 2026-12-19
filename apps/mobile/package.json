@@ -1,0 +1,121 @@
+{
+  "name": "@tagit/mobile",
+  "version": "0.1.0",
+  "private": true,
+  "main": "expo-router/entry",
+  "scripts": {
+    "start": "expo start --dev-client",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "jest --coverage",
+    "check:bundle": "node scripts/check-prod-bundle.mjs"
+  },
+  "dependencies": {
+    "@expo-google-fonts/heebo": "^0.4.2",
+    "@expo-google-fonts/plus-jakarta-sans": "^0.4.2",
+    "@expo/app-integrity": "^58.0.2",
+    "@react-native-async-storage/async-storage": "2.2.0",
+    "@react-native-google-signin/google-signin": "^17.0.0",
+    "@sentry/react-native": "~8.28.1",
+    "@supabase/supabase-js": "^2.120.1",
+    "@tagit/shared": "workspace:*",
+    "@tanstack/react-query": "^5.108.8",
+    "expo": "~58.1.4",
+    "expo-apple-authentication": "~58.0.3",
+    "expo-application": "~58.1.2",
+    "expo-camera": "~58.0.15",
+    "expo-clipboard": "~58.0.4",
+    "expo-constants": "~58.0.16",
+    "expo-crypto": "~58.0.9",
+    "expo-dev-client": "~58.0.23",
+    "expo-file-system": "~58.0.18",
+    "expo-font": "~58.0.12",
+    "expo-haptics": "~58.0.8",
+    "expo-image-manipulator": "~58.0.16",
+    "expo-image-picker": "~58.0.10",
+    "expo-linking": "~58.0.17",
+    "expo-localization": "~58.0.5",
+    "expo-location": "~58.0.24",
+    "expo-media-library": "~58.0.15",
+    "expo-notifications": "~58.1.12",
+    "expo-router": "~58.1.1",
+    "expo-secure-store": "~58.0.4",
+    "expo-sharing": "~58.0.24",
+    "expo-splash-screen": "~58.0.15",
+    "expo-sqlite": "~58.0.19",
+    "expo-status-bar": "~58.0.6",
+    "expo-system-ui": "~58.0.7",
+    "expo-text-extractor": "^2.0.0",
+    "expo-updates": "~58.0.24",
+    "i18next": "^27.2.13",
+    "posthog-react-native": "^5.4.5",
+    "react": "19.3.0",
+    "react-i18next": "^18.0.3",
+    "react-native": "0.88.2",
+    "react-native-google-mobile-ads": "^17.6.1",
+    "react-native-purchases": "^12.4.0",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-screens": "~4.31.0",
+    "react-native-svg": "15.16.0",
+    "react-native-url-polyfill": "^4.0.0",
+    "react-native-view-shot": "6.1.1",
+    "upng-js": "^2.1.0"
+  },
+  "devDependencies": {
+    "@types/jest": "30.0.0",
+    "@types/node": "^22.20.8",
+    "@types/react": "~19.3.0",
+    "@types/upng-js": "^2.1.5",
+    "eslint": "^9.39.5",
+    "eslint-config-expo": "~58.0.4",
+    "jest": "~30.5.2",
+    "jest-expo": "~58.0.17",
+    "typescript": "~6.0.3"
+  },
+  "jest": {
+    "preset": "jest-expo",
+    "setupFiles": [
+      "<rootDir>/jest.setup.js"
+    ],
+    "testMatch": [
+      "<rootDir>/src/**/*.test.ts",
+      "<rootDir>/src/**/*.test.tsx",
+      "<rootDir>/test/**/*.test.ts",
+      "<rootDir>/test/**/*.test.js"
+    ],
+    "moduleNameMapper": {
+      "^@/(.*)$": "<rootDir>/src/$1"
+    },
+    "collectCoverageFrom": [
+      "src/lib/rtl.ts",
+      "src/lib/provenance.ts",
+      "src/lib/ocrParse.ts"
+    ],
+    "coverageReporters": [
+      "text-summary",
+      "text"
+    ],
+    "coverageThreshold": {
+      "./src/lib/rtl.ts": {
+        "branches": 95,
+        "functions": 95,
+        "lines": 95,
+        "statements": 95
+      },
+      "./src/lib/provenance.ts": {
+        "branches": 95,
+        "functions": 95,
+        "lines": 95,
+        "statements": 95
+      },
+      "./src/lib/ocrParse.ts": {
+        "branches": 95,
+        "functions": 95,
+        "lines": 95,
+        "statements": 95
+      }
+    }
+  }
+}

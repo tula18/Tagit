@@ -1,0 +1,11 @@
+{
+  "name": "@tagit/web-static",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Static companion site for free Cloudflare Pages: privacy (EN/HE), terms, support, referral landing, app-ads.txt, Universal/App Links. Built in Phase 5, deployed in Phase 7 (output dir: dist).",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "check:placeholders": "node build.mjs --check"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "tagit-device-check",
+  "version": "0.1.0",
+  "private": true,
+  "main": "index.ts",
+  "description": "Local Expo module: iOS DeviceCheck token (DCDevice.current.generateToken)."
+}

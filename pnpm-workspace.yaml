@@ -1,0 +1,17 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# Reviewed install scripts (pnpm 12 blocks unreviewed ones).
+allowBuilds:
+  # Supabase CLI downloads its native binary in postinstall.
+  supabase: true
+  # Ships prebuilt binaries; its build script is only a from-source fallback.
+  "@parcel/watcher": false
+  # Sentry CLI only downloads a binary for source-map upload (EAS builds, Phase 6); not needed locally.
+  "@sentry/cli": false
+
+# Keep transitive peers on the locked Expo SDK 58 / RN 0.88 / React 19.3.0 line.
+overrides:
+  "@react-native/metro-config": 0.88.2
+  react-dom: 19.3.0

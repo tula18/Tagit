@@ -1,0 +1,18 @@
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #090A0C; color: #F7F8FA; font: 500 15px/24px "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif; }
+[lang="he"] { font-family: Heebo, system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 720px; margin: 0 auto; padding: 40px 20px 80px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 32px; }
+.brand { font-weight: 700; letter-spacing: -0.02em; font-size: 20px; color: #F7F8FA; text-decoration: none; }
+.brand span { color: #00E599; }
+nav a { color: #9AA1AC; text-decoration: none; margin-inline-start: 16px; font-size: 14px; }
+h1 { font-size: 30px; line-height: 36px; letter-spacing: -0.02em; margin: 0 0 8px; }
+h2 { font-size: 18px; margin: 32px 0 8px; }
+p, li { color: #C9CED6; }
+.muted { color: #8B929E; font-size: 13px; }
+section + section { border-top: 1px solid rgba(255,255,255,0.07); margin-top: 48px; padding-top: 40px; }
+a { color: #00E599; }
+.card { background: #111317; border: 1px solid rgba(255,255,255,0.07); border-radius: 14px; padding: 20px; margin-top: 16px; }
+.btn { display: inline-block; background: #00E599; color: #07090B; font-weight: 700; padding: 14px 22px; border-radius: 10px; text-decoration: none; margin: 8px 8px 0 0; }
+.code { font: 700 22px/28px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.12em; color: #00E599; }

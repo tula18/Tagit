@@ -1,0 +1,24 @@
+# EAS cloud builds upload this folder (no git commit yet: EAS_NO_VCS=1). Never upload secrets or build output.
+.env
+.env.*
+!.env.example
+!.env.staging.example
+!.env.beta.example
+apps/mobile/.env
+apps/mobile/.env.*
+supabase/functions/.env
+**/node_modules/
+**/.expo/
+apps/mobile/android/.gradle/
+apps/mobile/android/app/build/
+apps/mobile/android/build/
+apps/mobile/ios/build/
+**/coverage/
+supabase/.temp/
+.git/
+apps/mobile/android/app/.cxx/
+apps/mobile/android/.kotlin/
+**/*.apk
+**/*.aab
+# Machine-specific SDK/CMake paths (Windows) break the Linux build server.
+**/local.properties

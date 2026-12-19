@@ -1,0 +1,48 @@
+{
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "env": {
+        "APP_ENV": "dev",
+        "EXPO_PUBLIC_APP_ENV": "dev",
+        "EXPO_PUBLIC_ENABLE_MARKET": "true",
+        "EXPO_PUBLIC_ENABLE_MARKET_WAITLIST": "false"
+      },
+      "ios": {
+        "simulator": true
+      },
+      "android": {
+        "buildType": "apk",
+        "withoutCredentials": true
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "channel": "preview",
+      "env": {
+        "APP_ENV": "beta",
+        "EXPO_PUBLIC_APP_ENV": "beta",
+        "EXPO_PUBLIC_ENABLE_MARKET": "false",
+        "EXPO_PUBLIC_ENABLE_MARKET_WAITLIST": "false"
+      }
+    },
+    "production": {
+      "channel": "production",
+      "autoIncrement": true,
+      "env": {
+        "APP_ENV": "prod",
+        "EXPO_PUBLIC_APP_ENV": "prod",
+        "EXPO_PUBLIC_ENABLE_MARKET": "false",
+        "EXPO_PUBLIC_ENABLE_MARKET_WAITLIST": "false"
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}

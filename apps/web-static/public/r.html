@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>You're invited to Tagit</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <header><a class="brand" href="/">Tag<span>it</span></a></header>
+  <section lang="en" dir="ltr">
+    <h1>Know what everything is worth.</h1>
+    <p>A friend invited you to Tagit. Install the app, open this link again on your phone, sign in and make your first scan — you both get +2 lite scans.</p>
+    <p class="code" id="code"></p>
+    <p><a class="btn" href="__APP_STORE_URL__">App Store</a><a class="btn" href="__PLAY_STORE_URL__">Google Play</a></p>
+  </section>
+  <section lang="he" dir="rtl">
+    <h1>תדעו כמה כל דבר שווה.</h1>
+    <p>חבר/ה הזמין/ה אתכם לטאגאיט. התקינו את האפליקציה, פתחו שוב את הקישור בטלפון, התחברו ובצעו סריקה ראשונה — שניכם מקבלים ‎+2 סריקות לייט.</p>
+  </section>
+</main>
+<script>
+  // Display only: the app reads the code from the link itself and the server validates it.
+  var m = location.pathname.match(/\/r\/([A-Za-z0-9]{8})\/?$/);
+  if (m) document.getElementById('code').textContent = m[1].toUpperCase();
+</script>
+</body>
+</html>

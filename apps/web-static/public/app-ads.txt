@@ -1,0 +1,1 @@
+google.com, __ADMOB_PUBLISHER_ID__, DIRECT, f08c47fec0942fa0

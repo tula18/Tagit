@@ -1,0 +1,48 @@
+{
+  "name": "tagit",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Tagit (טאגאיט) — scan, price & sell. pnpm monorepo root.",
+  "packageManager": "pnpm@12.30.1",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "doctor": "node scripts/doctor.mjs",
+    "env:bootstrap": "node scripts/bootstrap-env.mjs",
+    "supabase": "supabase",
+    "db:start": "supabase start",
+    "db:stop": "supabase stop",
+    "db:status": "supabase status",
+    "db:reset": "supabase db reset",
+    "typecheck": "node scripts/sync-shared.mjs --check && pnpm -r --if-present typecheck && pnpm typecheck:deno",
+    "typecheck:deno": "deno check --config supabase/functions/deno.json supabase/functions supabase/verify",
+    "lint": "eslint . && pnpm -r --if-present lint && pnpm lint:deno",
+    "lint:deno": "deno lint --config supabase/functions/deno.json --ignore=supabase/functions/_shared/vendor supabase/functions supabase/verify",
+    "test": "pnpm -r --if-present test && pnpm test:deno && pnpm test:db",
+    "test:deno": "deno test --config supabase/functions/deno.json --allow-env --allow-read supabase/functions",
+    "test:db": "supabase test db",
+    "sync:shared": "node scripts/sync-shared.mjs",
+    "functions:serve": "supabase functions serve --env-file supabase/functions/.env --no-verify-jwt",
+    "seed:market": "deno run --config supabase/functions/deno.json --env-file=.env --allow-env --allow-read --allow-net=127.0.0.1:54321,localhost:54321 supabase/seed/seed_israel_market.ts",
+    "seed:photos": "node scripts/gen-seed-photos.mjs",
+    "staging:check": "node scripts/staging.mjs check",
+    "staging:deploy": "node scripts/staging.mjs deploy",
+    "staging:secrets": "node scripts/staging.mjs secrets",
+    "staging:setup": "deno run --config supabase/functions/deno.json --env-file=.env.staging --allow-env --allow-read --allow-write=.env.staging --allow-net supabase/verify/staging_setup.ts .env.staging",
+    "verify:staging": "deno run --config supabase/functions/deno.json --env-file=.env.staging --allow-env --allow-read --allow-net --allow-run=ffmpeg supabase/verify/verify_staging.ts",
+    "staging:app": "node scripts/staging.mjs app"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "globals": "^17.15.0",
+    "supabase": "3.7.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.76.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
+}

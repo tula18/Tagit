@@ -1,0 +1,33 @@
+// Seed catalog for Tagit Market dev data (shared by scripts/gen-seed-photos.mjs and
+// supabase/seed/seed_israel_market.ts). ILS valuation snapshots (p25 / median / p75) are
+// realistic Dec-2026 Israeli used-market levels, hand-set for dev only.
+export const SEED_ITEMS = [
+  { key: 'sony_xm5', brand: 'Sony', model: 'WH-1000XM5', category: 'audio', tint: '1E3A5F', p25: 880, median: 1050, p75: 1200,
+    he: 'אוזניות Sony WH-1000XM5', en: 'Sony WH-1000XM5 headphones' },
+  { key: 'ps5_slim', brand: 'Sony', model: 'PlayStation 5 Slim', category: 'gaming', tint: '1F2F6B', p25: 1450, median: 1700, p75: 1900,
+    he: 'פלייסטיישן 5 סלים', en: 'PlayStation 5 Slim' },
+  { key: 'airpods_pro2', brand: 'Apple', model: 'AirPods Pro 2', category: 'audio', tint: '3A3F47', p25: 560, median: 660, p75: 760, clone: true,
+    he: 'AirPods Pro 2 מקוריות', en: 'AirPods Pro 2' },
+  { key: 'iphone15pro', brand: 'Apple', model: 'iPhone 15 Pro', category: 'phones', tint: '4A4038', p25: 2950, median: 3300, p75: 3650,
+    he: 'אייפון 15 פרו 256GB', en: 'iPhone 15 Pro 256GB' },
+  { key: 'nespresso_vertuo', brand: 'Nespresso', model: 'Vertuo Next', category: 'appliances', tint: '4A2E1F', p25: 300, median: 380, p75: 450,
+    he: 'מכונת קפה נספרסו ורטואו', en: 'Nespresso Vertuo Next coffee machine' },
+  { key: 'dyson_v15', brand: 'Dyson', model: 'V15 Detect', category: 'appliances', tint: '5A2A4A', p25: 1650, median: 1900, p75: 2200,
+    he: 'שואב אבק דייסון V15', en: 'Dyson V15 Detect vacuum' },
+  { key: 'ikea_kallax', brand: 'IKEA', model: 'KALLAX 4x4', category: 'furniture', tint: '2D4A3A', p25: 180, median: 230, p75: 290,
+    he: 'כוננית איקאה קאלאקס 4x4', en: 'IKEA KALLAX 4x4 shelf' },
+  { key: 'ikea_poang', brand: 'IKEA', model: 'POÄNG', category: 'furniture', tint: '4A3F2A', p25: 170, median: 220, p75: 280,
+    he: 'כורסת איקאה פואנג', en: 'IKEA POÄNG armchair' },
+  { key: 'trek_fx2', brand: 'Trek', model: 'FX 2 Disc', category: 'bikes_sports', tint: '2A4A4A', p25: 1500, median: 1800, p75: 2100,
+    he: 'אופני עיר Trek FX 2', en: 'Trek FX 2 Disc hybrid bike' },
+  { key: 'xiaomi_scooter', brand: 'Xiaomi', model: 'Scooter 4 Pro', category: 'bikes_sports', tint: '3D3D3D', p25: 1100, median: 1350, p75: 1600,
+    he: 'קורקינט חשמלי שיאומי 4 פרו', en: 'Xiaomi Electric Scooter 4 Pro' },
+  { key: 'nike_af1', brand: 'Nike', model: 'Air Force 1', category: 'sneakers_fashion', tint: '4A4A4A', p25: 230, median: 290, p75: 350,
+    he: 'נייקי אייר פורס 1 מידה 43', en: 'Nike Air Force 1, EU 43' },
+  { key: 'jordan1_mid', brand: 'Nike', model: 'Air Jordan 1 Mid', category: 'sneakers_fashion', tint: '5A1F24', p25: 380, median: 460, p75: 560, clone: true,
+    he: 'ג׳ורדן 1 מיד מידה 42', en: 'Air Jordan 1 Mid, EU 42' },
+  { key: 'macbook_air_m2', brand: 'Apple', model: 'MacBook Air M2', category: 'computers', tint: '34404F', p25: 3100, median: 3450, p75: 3850,
+    he: 'מקבוק אייר M2 13 אינץ׳', en: 'MacBook Air M2 13"' },
+  { key: 'switch_oled', brand: 'Nintendo', model: 'Switch OLED', category: 'gaming', tint: '5A1F1F', p25: 950, median: 1080, p75: 1220,
+    he: 'נינטנדו סוויץ׳ OLED', en: 'Nintendo Switch OLED' },
+];

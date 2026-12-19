@@ -1,0 +1,28 @@
+{
+  "name": "@tagit/shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Runtime-agnostic Tagit code shared by the Expo app (Node/Metro) and Supabase Edge Functions (Deno). Plain TS, explicit .ts imports, no Node- or Deno-only APIs.",
+  "type": "module",
+  "exports": {
+    "./env": "./src/env.ts",
+    "./env/*": "./src/env/*.ts",
+    "./pricing": "./src/pricing/index.ts",
+    "./templates": "./src/templates/index.ts",
+    "./image": "./src/image/imageMath.ts",
+    "./schemas": "./src/schemas/index.ts",
+    "./market": "./src/market/index.ts",
+    "./billing": "./src/billing/index.ts",
+    "./priceCheck": "./src/priceCheck/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test --experimental-strip-types --experimental-test-coverage --test-coverage-include=\"src/pricing/**\" --test-coverage-include=\"src/templates/**\" --test-coverage-include=\"src/image/**\" --test-coverage-include=\"src/schemas/**\" --test-coverage-include=\"src/market/**\" --test-coverage-include=\"src/billing/**\" --test-coverage-include=\"src/priceCheck/**\" --test-coverage-exclude=\"src/**/*.test.ts\" --test-coverage-exclude=\"src/**/index.ts\" --test-coverage-exclude=\"src/pricing/types.ts\" --test-coverage-lines=95 --test-coverage-branches=95 --test-coverage-functions=95 \"src/**/*.test.ts\""
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}

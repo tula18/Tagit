@@ -1,0 +1,60 @@
+# Secrets — never commit (also covers apps/mobile/.env and supabase/functions/.env)
+.env
+**/.env
+.env.local
+.env.*.local
+.env.beta
+.env.staging
+.env.prod
+*.p8
+*.pem
+*.jks
+*.keystore
+google-services*.json
+GoogleService-Info.plist
+
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Expo / React Native
+.expo/
+.expo-shared/
+/apps/mobile/ios/
+/apps/mobile/android/
+web-build/
+expo-env.d.ts
+*.ipa
+*.apk
+*.aab
+
+# Build artifacts & caches
+dist/
+build/
+coverage/
+.turbo/
+.cache/
+*.tsbuildinfo
+.metro-health-check*
+
+# Supabase local state
+supabase/.branches/
+supabase/.temp/
+supabase/functions/.env
+
+# Deno
+.deno/
+
+# Logs & OS cruft
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editors
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json

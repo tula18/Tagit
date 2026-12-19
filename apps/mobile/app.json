@@ -1,0 +1,25 @@
+{
+  "plugins": [
+    "expo-router",
+    "expo-status-bar",
+    "expo-localization",
+    "expo-font",
+    "expo-splash-screen"
+  ],
+  "extra": {
+    "appEnv": "prod",
+    "googleOAuth": {
+      "webClientId": "",
+      "iosClientId": ""
+    },
+    "router": {
+      "asyncRoutes": {
+        "web": true
+      }
+    },
+    "supportsRTL": true,
+    "eas": {
+      "projectId": "83283dbd-75bb-4460-a986-22af42612a8c"
+    }
+  }
+}
