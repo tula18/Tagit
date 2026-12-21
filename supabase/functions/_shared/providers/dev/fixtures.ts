@@ -5,6 +5,7 @@
  * reference prototype's demo items.
  */
 import { buildCanonicalKey, type StageA, normalizeStageA } from '@tagit/shared/schemas/stageA.ts';
+import type { AiQuestion } from '@tagit/shared/templates/aiQuestions.ts';
 
 import type { Comp } from '../types.ts';
 
@@ -148,6 +149,42 @@ const STAGE_A: Record<Item, StageA> = {
     visual_model_evidence: ['LCD screen on rear of body', 'Purple/nickel colourway'],
   },
 };
+
+/** What a good AI set looks like for the PS5 fixture (AI_QUESTIONS=on); other fixtures return none → templates. */
+export const PS5_QUESTIONS: AiQuestion[] = [
+  {
+    kind: 'version',
+    en: 'Disc or Digital?',
+    he: 'עם כונן או דיגיטלית?',
+    answers: [
+      { en: 'Disc Edition', he: 'גרסת דיסק', effect: 'same' },
+      { en: 'Digital Edition', he: 'גרסה דיגיטלית', effect: 'lower' },
+    ],
+    label_hint: '1:CFI-20\\d{2}A || 2:CFI-20\\d{2}B',
+  },
+  {
+    kind: 'function',
+    en: 'Does it work?',
+    he: 'האם היא עובדת?',
+    answers: [
+      { en: 'Works great', he: 'עובדת מצוין', effect: 'works' },
+      { en: 'Noisy fan', he: 'מאוורר רועש', effect: 'minor' },
+      { en: 'For parts', he: 'לחלקים', effect: 'parts' },
+    ],
+    label_hint: null,
+  },
+  {
+    kind: 'included',
+    en: "What's included?",
+    he: 'מה כלול?',
+    answers: [
+      { en: '2 controllers', he: '2 שלטים', effect: 'extras' },
+      { en: '1 controller', he: 'שלט אחד', effect: 'complete' },
+      { en: 'No controller', he: 'בלי שלט', effect: 'missing_small' },
+    ],
+    label_hint: null,
+  },
+];
 
 /** Unsigned 64-bit dHash bucket → default fixture item. */
 export function itemForDhash(dhash: string | undefined): Item {

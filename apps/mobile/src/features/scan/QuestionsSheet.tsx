@@ -1,7 +1,8 @@
 /**
  * Screen 2 — 3-tap Condition Sheet (spec §4.5 / prototype modularQuestionsSheet): identified item
- * header with "Not right?", three question rows (slot 1 = AI spec when Stage A found a price driver,
- * pre-selected "● FROM LABEL" when the label matched), background-pricing note, See Value.
+ * header with "Not right?", three question rows (first one pre-selected "● FROM LABEL" when the label
+ * answered it), background-pricing note, See Value. The answers never show what they do to the price: the
+ * result screen does (docs/AI_QUESTIONS.md).
  */
 import type { Question, QuestionSet } from '@tagit/shared/templates';
 import type { ScanIdentifyResponse } from '@tagit/shared/schemas';
@@ -17,11 +18,13 @@ import { Sheet } from '@/components/ui/Sheet';
 import { useLocale } from '@/lib/locale';
 import { colors, extraColors, extraRadii, fontFamily, metrics, radii, spacing } from '@/lib/theme';
 
-import { allAnswered, deltaLabel } from './scanLogic';
+import { allAnswered } from './scanLogic';
 
 interface Props {
   visible: boolean;
   identify: ScanIdentifyResponse;
+  /** Photo search changed the name while the sheet was open. */
+  nameCorrected: boolean;
   thumbUri: string | null;
   answers: (string | null)[];
   onAnswer: (slot: number, id: string) => void;
@@ -32,7 +35,7 @@ interface Props {
 
 function QuestionBlock({ q, slot, selected, fromLabel, onPick }: { q: Question; slot: number; selected: string | null; fromLabel: boolean; onPick: (id: string) => void }) {
   const { t } = useTranslation();
-  const { language, currency } = useLocale();
+  const { language } = useLocale();
   return (
     <View style={styles.qBlock} testID={`question-${slot}`}>
       <View style={styles.qTitleRow}>
@@ -47,10 +50,9 @@ function QuestionBlock({ q, slot, selected, fromLabel, onPick }: { q: Question; 
           </View>
         ) : null}
       </View>
-      <View style={styles.qRow}>
+      <View style={[styles.qRow, q.options.length > 3 && styles.qWrap]}>
         {q.options.map((o) => {
           const on = selected === o.id;
-          const delta = deltaLabel(o.delta, currency);
           return (
             <Pressable
               key={o.id}
@@ -58,16 +60,11 @@ function QuestionBlock({ q, slot, selected, fromLabel, onPick }: { q: Question; 
               accessibilityRole="radio"
               accessibilityState={{ selected: on }}
               onPress={() => onPick(o.id)}
-              style={[styles.chip, on && styles.chipOn]}
+              style={[styles.chip, q.options.length > 3 && styles.chipHalf, on && styles.chipOn]}
             >
               <AppText variant="bodySm" numberOfLines={2} style={[styles.chipText, on && { color: colors.text.primary }]}>
                 {o.label[language]}
               </AppText>
-              {delta ? (
-                <AppText variant="bodySm" style={[styles.delta, { fontFamily: fontFamily('bold', false) }]}>
-                  {delta}
-                </AppText>
-              ) : null}
             </Pressable>
           );
         })}
@@ -76,7 +73,7 @@ function QuestionBlock({ q, slot, selected, fromLabel, onPick }: { q: Question; 
   );
 }
 
-export function QuestionsSheet({ visible, identify, thumbUri, answers, onAnswer, onSeeValue, onClose, busy }: Props) {
+export function QuestionsSheet({ visible, identify, nameCorrected, thumbUri, answers, onAnswer, onSeeValue, onClose, busy }: Props) {
   const { t } = useTranslation();
   const { language, isRTL } = useLocale();
   const [editing, setEditing] = useState(false);
@@ -99,6 +96,11 @@ export function QuestionsSheet({ visible, identify, thumbUri, answers, onAnswer,
           <AppText variant="titleMd" numberOfLines={2} testID="identified-title">
             {item.title[language]}
           </AppText>
+          {nameCorrected ? (
+            <AppText variant="bodySm" style={{ color: colors.accent.emerald }} accessibilityLiveRegion="polite" testID="name-corrected">
+              {t('questions.nameCorrected')}
+            </AppText>
+          ) : null}
           <View style={styles.tailor}>
             <AppText variant="tagMicro" style={{ color: colors.text.secondary }}>
               {aiSpec ? t('questions.tailoredForAiSpec', { category }) : t('questions.tailoredFor', { category })}
@@ -190,8 +192,10 @@ const styles = StyleSheet.create({
   autoPill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 6, height: metrics.microTagHeight, borderRadius: radii.microTag, backgroundColor: colors.accent.emeraldSoft, borderWidth: metrics.hairline, borderColor: extraColors.greatDealBorder },
   qRow: { flexDirection: 'row', gap: spacing[2] },
   chip: { flex: 1, minHeight: metrics.optionRowMin, borderRadius: radii.control, borderWidth: metrics.hairline, borderColor: colors.border.hairlineStrong, backgroundColor: colors.bg.surface2, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing[2], paddingVertical: spacing[2] },
+  /** Four answers: two rows of two, so the words stay readable on a phone. */
+  qWrap: { flexWrap: 'wrap' },
+  chipHalf: { flexBasis: '45%' },
   chipOn: { borderColor: colors.border.emeraldSelected, backgroundColor: colors.accent.emeraldSoft },
   chipText: { textAlign: 'center', color: colors.text.secondary },
-  delta: { color: colors.accent.emerald, fontSize: 12 },
   bgNote: { flexDirection: 'row', alignItems: 'center', gap: spacing[2], justifyContent: 'center' },
 });

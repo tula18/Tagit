@@ -252,3 +252,16 @@ Deno.test('anthropic: request carries the thinking setting and effort inside out
   assertEquals(calls[1]!.thinking, undefined);
   assertEquals(((calls[1]!.output_config as { format: { type: string } }).format).type, 'json_schema');
 });
+
+Deno.test('AI_QUESTIONS: every provider gets the questions prompt + schema only when asked', async () => {
+  for (const questionMode of ['driver', 'ai', 'none'] as const) {
+    const bodies: string[] = [];
+    const fetchStub = ((_u: unknown, init?: RequestInit) => (bodies.push(String(init?.body)), Promise.reject(new Error('stop')))) as typeof fetch;
+    const cfg = { apiKey: 'k', fastModel: 'claude-haiku-5-5', escalationModel: 'claude-sonnet-5-5', fetch: fetchStub };
+    for (const Adapter of [AnthropicVisionAdapter, GeminiVisionAdapter, OpenAIVisionAdapter]) {
+      await new Adapter(cfg).identify({ images: [{ slot: 'front', mimeType: 'image/webp', base64: 'AA==' }], locale: 'en', tier: 'fast', timeoutMs: 1000, questionMode }).catch(() => {});
+    }
+    assertEquals(bodies.length, 3);
+    for (const b of bodies) assertEquals([b.includes('much_higher'), b.includes('missing_price_driver')], [questionMode === 'ai', questionMode === 'driver']);
+  }
+});

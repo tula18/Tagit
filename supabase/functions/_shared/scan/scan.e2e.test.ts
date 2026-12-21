@@ -7,14 +7,19 @@
  */
 import { assert, assertEquals, assertExists } from '@std/assert';
 
+import { normalizeStageA, type StageA } from '@tagit/shared/schemas/stageA.ts';
+import type { AiQuestion } from '@tagit/shared/templates/aiQuestions.ts';
+
 import { sha256Hex } from '../crypto.ts';
 import { loadServerEnv } from '../env.ts';
 import type { AuthLookup } from '../fn.ts';
 import type { MockCompsAdapter, MockVisionAdapter } from '../providers/dev/mockVision.ts';
+import { PS5_QUESTIONS } from '../providers/dev/fixtures.ts';
 import { createServerProviders } from '../providers/index.ts';
 import type { Comp, SignedUpload, StorageAdapter } from '../providers/types.ts';
 import type { CacheRow } from './comps.ts';
 import { createScanIdentifyHandler, createScanSaveHandler, createScanValuateHandler, dhashToSigned, type ScanDeps } from './handlers.ts';
+import { runStageA } from './visionPipeline.ts';
 import { type FinalizeInput, QuotaExhaustedError, type QuotaPick, type ScanRow, type ScanStore } from './store.ts';
 
 const UID = '11111111-1111-4111-8111-111111111111';
@@ -62,6 +67,14 @@ class MemoryStore implements ScanStore {
   scans = new Map<string, ScanRow & { dhash: string; created: number }>();
   hashes = new Map<string, Record<string, string>>();
   cache = new Map<string, CacheRow>();
+  modelSets = new Map<string, AiQuestion[]>();
+  modelQuestions(key: string) {
+    return Promise.resolve(this.modelSets.get(key) ?? null);
+  }
+  saveModelQuestions(key: string, _v: string, q: AiQuestion[]) {
+    if (!this.modelSets.has(key)) this.modelSets.set(key, q);
+    return Promise.resolve(this.modelSets.get(key)!);
+  }
   tagit: Comp[] = [];
   /** Remaining quota sources, consumed front-first on finalize. */
   quota: QuotaPick[] = [{ source: 'lifetime_free', tier: 'lite' }];
@@ -108,6 +121,7 @@ class MemoryStore implements ScanStore {
       photo_paths: r.photoPaths,
       context: r.context,
       stage_a: null,
+      questions: null,
       comps: null,
       valuation: null,
       counted: false,
@@ -124,7 +138,9 @@ class MemoryStore implements ScanStore {
     const s = this.scans.get(id)!;
     if (p.status) s.status = p.status;
     if (p.stage_a) s.stage_a = p.stage_a;
-    if (p.comps) s.comps = p.comps;
+    if (p.questions) s.questions = p.questions;
+    if (p.comps !== undefined) s.comps = p.comps;
+    if (p.context) s.context = p.context;
     if (p.photo_paths) s.photo_paths = p.photo_paths;
     if (p.in_vault !== undefined) s.in_vault = p.in_vault;
     return Promise.resolve();
@@ -226,11 +242,12 @@ function setup(envOver: Record<string, string> = {}, opts: { stagingTester?: boo
 let scanSeq = 0;
 const newScanId = () => `33333333-3333-4333-8333-${String(++scanSeq).padStart(12, '0')}`;
 
-async function upload(t: ReturnType<typeof setup>, scanId: string, slots: string[]) {
+async function upload(t: ReturnType<typeof setup>, scanId: string, slots: string[], label: Uint8Array = PHOTO) {
   const hashes: Record<string, string> = {};
   for (const s of slots) {
-    t.storage.objects.set(`temp-scans/${UID}/${scanId}/${s}.webp`, PHOTO);
-    hashes[s] = await sha256Hex(PHOTO);
+    const bytes = s === 'label' ? label : PHOTO;
+    t.storage.objects.set(`temp-scans/${UID}/${scanId}/${s}.webp`, bytes);
+    hashes[s] = await sha256Hex(bytes);
   }
   t.store.hashes.set(scanId, hashes);
 }
@@ -250,10 +267,10 @@ const req = (fn: string, body: unknown, scenario?: string) =>
 
 // deno-lint-ignore no-explicit-any
 type J = any;
-async function identify(t: ReturnType<typeof setup>, opts: { scenario?: string; dhash?: string; slots?: string[]; ocr?: string | null; clientPro?: boolean } = {}) {
+async function identify(t: ReturnType<typeof setup>, opts: { scenario?: string; dhash?: string; slots?: string[]; ocr?: string | null; clientPro?: boolean; label?: Uint8Array } = {}) {
   const scanId = newScanId();
   const slots = opts.slots ?? ['front'];
-  await upload(t, scanId, slots);
+  await upload(t, scanId, slots, opts.label);
   const res = await t.identify(
     req('scan-identify', {
       scan_id: scanId,
@@ -340,6 +357,33 @@ Deno.test('low confidence → escalation model with all photos; "Which model is 
   const v = await t.valuate(req('scan-valuate', { scan_id: r.scanId, answers: q.map((x: J) => x.options[0].id), confirm_label: confirm }, 'low_confidence'));
   assertEquals(v.status, 200);
   assertEquals(((await v.json()) as J).quota.charged, true);
+});
+
+Deno.test('the scan row says when the stronger model takes over (the app shows it while waiting)', async () => {
+  const t = setup();
+  const versions: unknown[] = [];
+  const update = t.store.updateScan.bind(t.store);
+  t.store.updateScan = (id, p) => {
+    if (p.model_versions) versions.push([p.model_versions, t.vision.calls.length]);
+    return update(id, p);
+  };
+  await identify(t, { scenario: 'low_confidence' });
+  assertEquals(versions[0], [{ escalated: true }, 1], 'marked after the fast model, before the stronger one');
+  assertEquals(versions.length, 2, 'then the final record');
+  versions.length = 0;
+  const sure = setup();
+  const sureUpdate = sure.store.updateScan.bind(sure.store);
+  sure.store.updateScan = (id, p) => {
+    if (p.model_versions) versions.push(p.model_versions);
+    return sureUpdate(id, p);
+  };
+  await identify(sure, {});
+  assertEquals(versions.length, 1, 'a confident scan is never marked');
+
+  const broken = setup();
+  const ok = broken.store.updateScan.bind(broken.store);
+  broken.store.updateScan = (id, p) => (p.model_versions && !p.status ? Promise.reject(new Error('db down')) : ok(id, p));
+  assertEquals((await identify(broken, { scenario: 'low_confidence' })).body.status, 'awaiting_answers');
 });
 
 Deno.test('is_screen_or_stock_photo: condition capped at good, no badge, even when the user claims flawless', async () => {
@@ -507,10 +551,27 @@ Deno.test('Lens consensus corrects a misread brand: comps re-fetched for it, res
   const v = await valuate(t, r.scanId, q.map((x: J) => x.options[0].id), 'low_confidence');
   assertEquals(v.status, 200);
   assert(queries.includes('Acme PS5'), `re-queried with the Lens name: ${queries.join(' / ')}`);
+  assert([...t.store.scans.values()].some((s) => s.stage_a?.brand === 'Acme' && s.stage_a.top_3_alternates.length === 0), 'old guesses are dropped');
   assert(JSON.stringify(v.body).includes('Acme'), 'result shows the corrected name');
   const row = await t.store.getScan(r.scanId, UID);
   assertEquals(row!.stage_a!.canonical_key, 'gaming|acme|ps5|');
   assertEquals(row!.comps!.key, 'gaming|acme|ps5|');
+});
+
+Deno.test('Lens corrects a misread name also when prices for that name are already saved', async () => {
+  const t = setup();
+  const original = t.comps.fetchComps.bind(t.comps);
+  const parts: (string | undefined)[] = [];
+  let titles: string[] = [];
+  t.comps.fetchComps = async (q) => (parts.push(q.parts?.join()), { ...(await original(q)), lensTitles: q.needsVisualSearch ? titles : [] });
+  await identify(t, { scenario: 'low_confidence' });
+  await t.settle();
+  parts.length = 0;
+  titles = ['Acme PS5 Slim console', 'Acme PS5 Slim | shop', 'acme ps5 slim used', 'Acme PS5 Slim white'];
+  const r = await identify(t, { scenario: 'low_confidence', dhash: 'ffffffffffffffff' });
+  await t.settle();
+  assertEquals(parts[0], 'lens', 'the saved prices are used, only the photo is searched');
+  assertEquals((await t.store.getScan(r.scanId, UID))!.stage_a!.brand, 'Acme');
 });
 
 Deno.test('"Not right?" name → comps searched with the typed name, not the misread search words', async () => {
@@ -529,4 +590,202 @@ Deno.test('"Not right?" name → comps searched with the typed name, not the mis
   assertEquals((await t.store.getScan(r.scanId, UID))!.stage_a!.model, 'PlayStation 5 Pro', 'saved for My Stuff');
   const row = await t.store.getScan(r.scanId, UID);
   assertEquals(row!.comps!.key, 'gaming|sony|playstation 5 pro|');
+});
+
+const AI_ON = { AI_QUESTIONS: 'on' };
+const ids = (b: J) => b.questions.questions.map((q: J) => q.id).join();
+
+Deno.test('AI_QUESTIONS=on: the AI set is shown, saved for the model, and the shown set is what gets priced', async () => {
+  const t = setup(AI_ON);
+  t.store.quota.push({ source: 'monthly_free', tier: 'lite' });
+  const r = await identify(t, { slots: ['front', 'label'], ocr: 'MODEL CFI-2016B' });
+  assertEquals(ids(r.body), 'version,function,included');
+  assertEquals([r.body.questions.fromLabel, r.body.questions.preselected[0]], [true, 'lower'], 'label picks Digital');
+  assert(!JSON.stringify(r.body.questions).includes('"delta"'), 'no amounts');
+  await t.settle();
+  assertEquals([...t.store.modelSets.keys()], ['gaming|sony|playstation 5 slim|1tb']);
+
+  // Another photo of the same model: the AI now words it differently, the first set is still the one shown.
+  t.vision.questions = PS5_QUESTIONS.map((q) => ({ ...q, en: `Other ${q.en}` }));
+  const again = await identify(t, { dhash: 'ff00000000000006' });
+  assertEquals(again.body.cached, false);
+  assertEquals(again.body.questions.questions, r.body.questions.questions, 'steady questions');
+
+  const price = async (answers: string[]) => (await valuate(t, r.scanId, answers)).body.valuation;
+  const disc = await price(['same', 'works', 'complete']);
+  const digital = await price(['lower', 'works', 'complete']);
+  assert(Math.abs(digital.fairPrice / disc.fairPrice - 0.9) < 0.03, `${disc.fairPrice} → ${digital.fairPrice}`);
+  assertEquals(digital.effectiveCondition, disc.effectiveCondition);
+  assertEquals((await valuate(t, r.scanId, ['disc', 'works', 'complete'])).status, 400, 'an answer that was not shown is refused');
+});
+
+Deno.test('AI_QUESTIONS=on: a set that fails the checks, or none, falls back to the template questions', async () => {
+  const t = setup(AI_ON);
+  t.vision.questions = PS5_QUESTIONS.slice(0, 2);
+  const r = await identify(t);
+  assertEquals(ids(r.body), 'cosmetic,condition,controllers');
+  assertEquals(t.store.modelSets.size, 0, 'a bad set is never saved');
+  const sony = await identify(setup(AI_ON), { dhash: '0000000000000000' });
+  assertEquals(sony.body.questions.questions[0].source, 'template');
+});
+
+Deno.test('AI_QUESTIONS=on: an unsure identification keeps its own set but does not save it for the model', async () => {
+  const t = setup(AI_ON);
+  const r = await identify(t, { scenario: 'low_confidence' });
+  assertEquals(ids(r.body), 'version,function,included');
+  assertEquals(t.store.modelSets.size, 0);
+  await t.settle();
+  // "Not right?" → another model: the version answer stops counting, the state answers still do.
+  const rename = async (label: string, version: string) =>
+    ((await (await t.valuate(req('scan-valuate', { scan_id: r.scanId, answers: [version, 'works', 'complete'], confirm_label: label }, 'low_confidence'))).json()) as J).valuation.fairPrice;
+  assertEquals(await rename('Sony PlayStation 5 Pro', 'lower'), await rename('Sony PlayStation 5 Pro', 'same'));
+});
+
+Deno.test('AI_QUESTIONS=on: the saved-questions table being down never fails a scan', async () => {
+  const t = setup(AI_ON);
+  t.store.modelQuestions = () => Promise.reject(new Error('db down'));
+  const r = await identify(t);
+  assertEquals([r.status, ids(r.body)], [200, 'version,function,included']);
+});
+
+Deno.test('AI_QUESTIONS=on: the escalation model only identifies; the fast model\'s version question needs the same model', async () => {
+  const run = async (escModel: string, category: 'gaming' | 'general' = 'gaming') => {
+    const modes: (string | undefined)[] = [];
+    const t = setup(AI_ON);
+    const primary = {
+      name: 'x', isMock: true, provider: 'mock' as const,
+      identify: async (r: Parameters<MockVisionAdapter['identify']>[0]) => {
+        modes.push(r.questionMode);
+        const v = await t.vision.identify({ ...r, devScenario: 'low_confidence' });
+        return r.tier === 'fast' ? v : { ...v, stageA: normalizeStageA({ ...v.stageA, model: escModel, category }) };
+      },
+    };
+    const r = await runStageA({ primary, fallback: null }, { images: [], locale: 'en', questionMode: 'ai', dhash: '0000000000000001' });
+    return [modes.join(), r.result.stageA.questions?.length ?? null];
+  };
+  assertEquals(await run('PlayStation 5 Slim'), ['ai,none', 3]);
+  assertEquals(await run('PlayStation 5 Pro'), ['ai,none', null]);
+  assertEquals(await run('PlayStation 5 Slim', 'general'), ['ai,none', null]);
+});
+
+// --- A new detail or label photo for a known front photo --------------------------------------------
+const LABEL_1 = new Uint8Array([...PHOTO, 1]);
+const LABEL_2 = new Uint8Array([...PHOTO, 2]);
+/** First answer: unsure "PlayStation 5 Slim". With a label photo the stronger model reads `model`. */
+function relookSetup(over: Partial<StageA> = {}, opts: Parameters<typeof setup>[1] = {}, env: Record<string, string> = {}) {
+  const t = setup(env, opts);
+  const original = t.vision.identify.bind(t.vision);
+  const looks: string[] = [];
+  t.vision.identify = async (r) => {
+    const v = await original({ ...r, devScenario: 'low_confidence' });
+    if (r.images.length < 2) return v;
+    looks.push(`${r.tier}:${r.images.map((i) => i.slot).join('+')}`);
+    return { ...v, stageA: normalizeStageA({ ...v.stageA, model: 'PlayStation 5 Pro', id_confidence: 0.92, ...over }) };
+  };
+  return { t, looks };
+}
+
+Deno.test('new label photo for a known front photo: identified again in the same scan, without quota', async () => {
+  const { t, looks } = relookSetup();
+  const first = await identify(t);
+  await t.settle();
+  assertEquals(first.body.item.model, 'PlayStation 5 Slim');
+  const second = await identify(t, { slots: ['front', 'label'], label: LABEL_1 });
+  await t.settle();
+  assertEquals([second.body.scanId, second.body.item.model, second.body.quota.source], [first.scanId, 'PlayStation 5 Pro', 'cached']);
+  assertEquals(looks, ['escalation:front+label'], 'one call, straight to the stronger model');
+  const row = t.store.scans.get(first.scanId)!;
+  assertEquals(row.comps!.key, row.stage_a!.canonical_key, 'prices follow the new name');
+  assertEquals(row.photo_paths, ['front', 'label'].map((x) => `temp-scans/${UID}/${first.scanId}/${x}.webp`));
+  assertEquals(t.storage.objects.get(row.photo_paths[1]!), LABEL_1, 'the new photo moved into the scan');
+  assert(!t.store.scans.has(second.scanId), 'no second scan row');
+
+  // Same photos again → saved answer. Another label → another look. A removed label → saved answer.
+  assertEquals((await identify(t, { slots: ['front', 'label'], label: LABEL_1 })).body.cached, true);
+  assertEquals((await identify(t)).body.cached, true);
+  assertEquals(looks.length, 1);
+  assertEquals((await identify(t, { slots: ['front', 'label'], label: LABEL_2 })).body.cached, false);
+  assertEquals(looks.length, 2);
+});
+
+Deno.test('new label photo after pricing: re-priced without a second charge', async () => {
+  const { t } = relookSetup();
+  const price = async (r: J) => {
+    const answers = r.body.questions.questions.map((q: J) => q.options[0].id);
+    return (await (await t.valuate(req('scan-valuate', { scan_id: r.body.scanId, answers }))).json()) as J;
+  };
+  const first = await identify(t);
+  await t.settle();
+  assertEquals((await price(first)).quota.charged, true);
+  const second = await identify(t, { slots: ['front', 'label'], label: LABEL_1 });
+  await t.settle();
+  const v = await price(second);
+  assertEquals([v.quota.charged, v.item.model], [false, 'PlayStation 5 Pro']);
+  assertEquals(t.store.consumed.length, 1);
+});
+
+Deno.test('new label photo that does not help keeps the earlier answer', async () => {
+  const keeps = async (over: Partial<StageA>, opts: Parameters<typeof setup>[1] = {}) => {
+    const { t, looks } = relookSetup(over, opts);
+    const first = await identify(t);
+    const r = await identify(t, { slots: ['front', 'label'], label: LABEL_1 });
+    assertEquals([r.body.scanId, r.body.item.model, r.body.cached], [first.scanId, 'PlayStation 5 Slim', true]);
+    assertEquals(t.store.scans.get(first.scanId)!.stage_a!.model, 'PlayStation 5 Slim');
+    return looks.length;
+  };
+  assertEquals(await keeps({ photos_match_same_item: false }), 1, 'a photo of another item');
+  assertEquals(await keeps({ id_confidence: 0.4 }), 1, 'less sure than before');
+  assertEquals(await keeps({ is_sellable_item: false, junk_reason: 'blank' }), 1, 'a useless photo');
+
+  const { t } = relookSetup();
+  const first = await identify(t);
+  t.vision.identify = () => Promise.reject(new Error('model down'));
+  assertEquals((await identify(t, { slots: ['front', 'label'], label: LABEL_1 })).body.scanId, first.scanId);
+});
+
+Deno.test('new label photos are re-identified at most 3 times per scan', async () => {
+  const { t, looks } = relookSetup();
+  await identify(t);
+  for (let i = 1; i <= 5; i++) {
+    const r = await identify(t, { slots: ['front', 'label'], label: new Uint8Array([...PHOTO, 9, i]) });
+    assertEquals([r.status, r.body.cached], [200, i > 3]);
+  }
+  assertEquals(looks.length, 3);
+});
+
+Deno.test('a scan from before photo hashes were kept: only an added slot counts as new', async () => {
+  const { t, looks } = relookSetup();
+  const first = await identify(t);
+  const row = t.store.scans.get(first.scanId)!;
+  row.context = { ...row.context!, slots: ['front', 'detail'], photo_hashes: undefined };
+  t.store.hashes.delete(first.scanId); // upload records are deleted after 2 days
+  await identify(t, { slots: ['front', 'detail'] });
+  assertEquals(looks.length, 0);
+  await identify(t, { slots: ['front', 'detail', 'label'], label: LABEL_1 });
+  assertEquals(looks.length, 1);
+});
+
+Deno.test('a saved scan keeps its own photos when a new label photo renames it', async () => {
+  const { t } = relookSetup();
+  const first = await identify(t);
+  const row = t.store.scans.get(first.scanId)!;
+  const mine = [`users/${UID}/scans/${first.scanId}/front.webp`];
+  Object.assign(row, { status: 'complete', in_vault: true, photo_paths: mine });
+  assertEquals((await identify(t, { slots: ['front', 'label'], label: LABEL_1 })).body.item.model, 'PlayStation 5 Pro');
+  assertEquals([row.photo_paths, row.status, row.in_vault], [mine, 'complete', true]);
+});
+
+Deno.test('an unsafe item found on the new photo is refused', async () => {
+  const { t } = relookSetup({ safety_ok: false, safety_category: 'weapon' });
+  const first = await identify(t);
+  const r = await identify(t, { slots: ['front', 'label'], label: LABEL_1 });
+  assertEquals([r.body.status, r.body.rejectReason], ['rejected', 'unsafe']);
+  assertEquals(t.store.scans.get(first.scanId)!.status, 'rejected');
+});
+
+Deno.test('AI_QUESTIONS=on: the questions stay when the new photo only changes the name', async () => {
+  const { t } = relookSetup({ model: 'PlayStation 5 Slim' }, {}, AI_ON);
+  await identify(t);
+  const r = await identify(t, { slots: ['front', 'label'], label: LABEL_1 });
+  assertEquals([r.body.cached, r.body.questions.questions[0].source], [false, 'ai_spec']);
 });

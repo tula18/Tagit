@@ -99,6 +99,13 @@ async function persist(job: CompsJob, comps: Comp[]): Promise<void> {
   });
 }
 
+/** Saved prices say nothing about whether the name was read right, so an unsure scan still gets its photo search. */
+async function lensOnly({ adapter, query }: CompsJob): Promise<Pick<OrchestratedComps, 'lensTitles' | 'sources'>> {
+  if (!query.needsVisualSearch || !query.imageUrl) return { lensTitles: [], sources: [] };
+  const { lensTitles, sources } = await adapter.fetchComps({ ...query, parts: ['lens'] }).catch(() => ({ lensTitles: [], sources: [] }));
+  return { lensTitles, sources };
+}
+
 export async function orchestrateComps(job: CompsJob): Promise<OrchestratedComps> {
   const { store, query, nowMs } = job;
   const currency = query.region === 'IL' ? 'ILS' : 'USD';
@@ -113,11 +120,11 @@ export async function orchestrateComps(job: CompsJob): Promise<OrchestratedComps
     const fresh = Date.parse(cached.expiresAt) > nowMs;
     // A lite-only cached set can't serve a full (sold-proof) scan.
     const satisfies = hasUsed(cached.compsJson) && (query.tier === 'lite' || hasSold(cached.compsJson));
-    if (satisfies && fresh) return { comps: [...cached.compsJson, ...tagit], lensTitles: [], cache: 'hit', sources: [], revalidate: null };
+    if (satisfies && fresh) return { comps: [...cached.compsJson, ...tagit], ...(await lensOnly(job)), cache: 'hit', revalidate: null };
     if (satisfies && query.tier === 'lite' && age < 2 * ttlMs) {
       // Free: serve stale (≤ 2× TTL) and refresh asynchronously.
-      const revalidate = fetchFresh(job).then((r) => persist(job, r.comps)).catch(() => undefined);
-      return { comps: [...cached.compsJson, ...tagit], lensTitles: [], cache: 'stale', sources: [], revalidate };
+      const revalidate = fetchFresh({ ...job, query: { ...query, needsVisualSearch: false } }).then((r) => persist(job, r.comps)).catch(() => undefined);
+      return { comps: [...cached.compsJson, ...tagit], ...(await lensOnly(job)), cache: 'stale', revalidate };
     }
   }
 

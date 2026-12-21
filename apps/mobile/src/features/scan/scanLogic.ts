@@ -57,13 +57,6 @@ export function formatMoney(value: number, currency: 'ILS' | 'USD'): string {
   return `${currency === 'ILS' ? '₪' : '$'}${Math.round(value).toLocaleString('en-US')}`;
 }
 
-/** Delta chip suffix for an option ("+₪180" / "+$50"). */
-export function deltaLabel(delta: { ILS: number; USD: number } | undefined, currency: 'ILS' | 'USD'): string | null {
-  const v = delta?.[currency] ?? 0;
-  if (!v) return null;
-  return `${v > 0 ? '+' : '−'}${formatMoney(Math.abs(v), currency)}`;
-}
-
 export type ScanErrorKey =
   | 'errors.quotaExhausted'
   | 'errors.rateLimited'

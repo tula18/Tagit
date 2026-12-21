@@ -3,7 +3,10 @@
  *  1. Live preview as a TextureView (PreviewView COMPATIBLE mode) instead of the default SurfaceView, so the blurred
  *     top/bottom panels (expo-blur BlurView + BlurTargetView) can sample it. A SurfaceView draws on its own window
  *     layer that view-based blur never sees (the panels would only darken).
- *  2. A 16:9 live preview stream (sharper full-screen; photos stay full-sensor 4:3).
+ *  2. A `tagitPreviewBox` view prop ([top, height, backdrop], dp): the live preview takes the full width at that
+ *     position (the camera's whole 4:3 view, ~1:1 pixels) inside a taller camera view. With backdrop = 1 the space
+ *     above and below it is filled with a small mirrored copy of the live image, refreshed ~15×/s, so the blurred
+ *     panels have a continuous picture to blur. The module constant of the same name tells JS the prop exists.
  *  3. Photos in CameraX's MAXIMIZE_QUALITY capture mode (sharper; runs the focus/exposure pre-capture sequence)
  *     instead of the default MINIMIZE_LATENCY.
  *  4. Tap-to-focus: a `tagitFocusPoint` view prop ([x, y, nonce], x/y as 0..1 of the preview) runs a focus +
@@ -23,6 +26,95 @@ const { withDangerousMod } = require('expo/config-plugins');
 
 const MARK = '// Tagit:';
 
+const PREVIEW_BOX_KT = `  // Tagit: preview box + mirrored live backdrop (see plugins/withCameraTextureView.js).
+  private var tagitBox: List<Double>? = null
+  private var tagitTicking = false
+  private var tagitFrame: android.graphics.Bitmap? = null
+  private val tagitPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+  private val tagitTick = object : Runnable {
+    override fun run() {
+      if (!isAttachedToWindow || (tagitBox?.getOrNull(2) ?: 0.0) <= 0.0) {
+        tagitTicking = false
+        return
+      }
+      if (isShown) tagitSampleFrame()
+      postDelayed(this, 66)
+    }
+  }
+
+  init {
+    addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+      override fun onViewAttachedToWindow(v: View) = tagitStartTicking()
+      override fun onViewDetachedFromWindow(v: View) {
+        removeCallbacks(tagitTick)
+        tagitTicking = false
+      }
+    })
+  }
+
+  fun tagitSetPreviewBox(box: List<Double>?) {
+    if (box == tagitBox) return
+    tagitBox = box
+    if (width > 0 && height > 0) tagitLayoutPreview(width, height)
+    if ((box?.getOrNull(2) ?: 0.0) <= 0.0) {
+      tagitFrame = null
+      invalidate()
+    }
+    tagitStartTicking()
+  }
+
+  private fun tagitStartTicking() {
+    if (tagitTicking || !isAttachedToWindow || (tagitBox?.getOrNull(2) ?: 0.0) <= 0.0) return
+    tagitTicking = true
+    post(tagitTick)
+  }
+
+  private fun tagitLayoutPreview(width: Int, height: Int) {
+    val box = tagitBox
+    val density = resources.displayMetrics.density
+    val top = if (box != null && box.size >= 2) Math.round(box[0] * density).toInt() else 0
+    val boxHeight = if (box != null && box.size >= 2) Math.round(box[1] * density).toInt() else height
+    previewView.measure(
+      View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+      View.MeasureSpec.makeMeasureSpec(boxHeight, View.MeasureSpec.EXACTLY)
+    )
+    previewView.layout(0, top, width, top + boxHeight)
+    invalidate()
+  }
+
+  private fun tagitSampleFrame() {
+    var texture: android.view.TextureView? = null
+    for (i in 0 until previewView.childCount) {
+      texture = texture ?: previewView.getChildAt(i) as? android.view.TextureView
+    }
+    if (texture?.isAvailable != true) return
+    val frame = android.graphics.Bitmap.createBitmap(48, 64, android.graphics.Bitmap.Config.ARGB_8888)
+    texture.getBitmap(frame)
+    tagitFrame = frame
+    invalidate()
+  }
+
+  override fun dispatchDraw(canvas: android.graphics.Canvas) {
+    val frame = tagitFrame
+    if (frame != null && previewView.height > 0) {
+      // The copy sits exactly under the preview and repeats mirrored above and below it.
+      val scale = previewView.height / frame.height.toFloat()
+      val shader = android.graphics.BitmapShader(frame, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.MIRROR)
+      shader.setLocalMatrix(android.graphics.Matrix().apply {
+        setScale(scale, scale)
+        postTranslate((width - frame.width * scale) / 2f, previewView.top.toFloat())
+      })
+      tagitPaint.shader = shader
+      canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), tagitPaint)
+    }
+    super.dispatchDraw(canvas)
+  }
+
+`;
+
+// Lines older versions of this plugin added; stripped so an already-edited node_modules converges.
+const OBSOLETE = [/^.*\/\/ Tagit: sharper 16:9 preview\n/m];
+
 const EDITS = {
   'ExpoCameraView.kt': [
     {
@@ -30,11 +122,18 @@ const EDITS = {
       insert: '    implementationMode = PreviewView.ImplementationMode.COMPATIBLE // Tagit: blurrable preview\n',
     },
     {
-      // Preview only: 16:9 stream (1920x1080 instead of 1440x1080). Full-screen on a tall phone it is upscaled ~1.2x
-      // instead of ~1.6x; the visible area is the same (the preview keeps the sensor's long side either way).
-      anchor: '    val preview = Preview.Builder()\n      .setResolutionSelector(resolutionSelector)\n',
-      insert:
-        '      .setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(androidx.camera.core.resolutionselector.AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY).setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY).build()) // Tagit: sharper 16:9 preview\n',
+      // expo-camera lays the preview out full-size again each time the camera stream attaches.
+      anchor: '        parent?.layout(0, 0, parent.measuredWidth, parent.measuredHeight)\n',
+      insert: '        if (width > 0 && height > 0) tagitLayoutPreview(width, height) // Tagit: keep the preview box\n',
+    },
+    {
+      anchor: '      previewView.layout(0, 0, width, height)\n',
+      insert: '      tagitLayoutPreview(width, height) // Tagit: preview box\n',
+    },
+    {
+      anchor: '  override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {\n',
+      before: true,
+      insert: PREVIEW_BOX_KT,
     },
     {
       anchor: '    val imageCaptureBuilder = ImageCapture.Builder()\n',
@@ -60,9 +159,18 @@ const EDITS = {
   ],
   'CameraViewModule.kt': [
     {
+      anchor: '    Name("ExpoCamera")\n',
+      insert: '\n    Constant("tagitPreviewBox") { true } // Tagit: tells JS the preview-box prop exists\n',
+    },
+    {
       anchor: '      Prop("ratio") { view, ratio: CameraRatio? ->\n',
       before: true,
       insert: [
+        '      // Tagit: [top, height, backdrop 0/1], dp.',
+        '      Prop("tagitPreviewBox") { view: ExpoCameraView, box: List<Double>? ->',
+        '        view.tagitSetPreviewBox(box)',
+        '      }',
+        '',
         '      // Tagit: tap-to-focus, [x, y, nonce] with x/y as 0..1 of the preview.',
         '      Prop("tagitFocusPoint") { view: ExpoCameraView, point: List<Double>? ->',
         '        if (point != null && point.size >= 2) view.tagitFocusAt(point[0].toFloat(), point[1].toFloat())',
@@ -84,6 +192,11 @@ module.exports = function withCameraTextureView(config) {
         const file = path.join(dir, name);
         let src = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
         let changed = false;
+        for (const old of OBSOLETE) {
+          if (!old.test(src)) continue;
+          src = src.replace(old, '');
+          changed = true;
+        }
         for (const { anchor, insert, before } of edits) {
           if (src.includes(insert)) continue;
           if (!src.includes(anchor)) throw new Error(`[withCameraTextureView] anchor not found in ${file}; expo-camera changed, update this plugin`);

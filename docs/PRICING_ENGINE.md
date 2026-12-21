@@ -67,6 +67,36 @@ the others, as Mercari-style marketplaces do.
 - Lens consensus correction (shipped 21 Dec) + "Not right?" name drives the search (shipped).
 - Relevance filter per spec step 1 (trigram ≥ 0.6) applied per estimator.
 
+### Antiques and collectibles (owner request, 2026-12-22)
+Antiques break the main method: there is no new price to start from, and age can add value. They get their own path.
+
+**Recognising them.** Stage A adds `item_era` (`modern` / `vintage` / `antique` / `unknown`), `maker`, `period`, `origin`,
+`materials`, and the visible evidence for each (maker's mark, signature, construction). No evidence → "unknown", never a guess.
+No new category: the spec's category list stays, `item_era` switches the path.
+
+**Photos.** For `vintage` / `antique`, photo 3 asks for the maker's mark, signature or underside instead of a barcode.
+
+**Questions** (kinds for `AI_QUESTIONS.md`; multipliers are first guesses, to be tuned):
+
+| Kind | Codes → multiplier |
+|---|---|
+| `age_proof` | `documented` (papers, receipt, appraisal) 1.15 · `marked` (mark or signature) 1.0 · `unproven` 0.7 |
+| `restoration` | `original` 1.0 · `old_repair` 0.85 · `refinished` 0.7 · `damaged` 0.5 |
+
+**Price.**
+- E1 (new price × retention), the new-price ceiling and the new-price floor are **off**.
+- Main source: similar pieces matched on maker + type + period, from Google Shopping used rows and photo search (Lens) matches that show a
+  price. Asking prices for antiques often sit far above sale prices, so they need their own asking-to-sold factor (start 0.6, tuned).
+- Auction results would be the best source; use one only if its terms allow it (none checked yet).
+- E4 (Tagit sold) as for other items.
+
+**Result.** Always a range with "Estimate, not an appraisal". Fewer than 5 matching pieces, or `unknown` era → no price; the app says what
+would help (a photo of the mark, the maker's name) and suggests an appraiser. Such a scan is not counted against the user.
+
+**Limits.** Photos cannot prove age or authenticity; the app never says "authentic". Pieces that may be archaeological, and ivory or other
+protected-species materials, are refused. Israel restricts trade in antiquities (the law's cut-off is the year 1700, as far as we
+know): confirm the rules with a lawyer before release.
+
 ## 3. Worked example — iPhone 13 128GB, good condition (illustrative, untuned)
 - E1: launch $799 × 3.32 × 1.19 = ₪3,157 × R(iPhone, 5y) 0.25 → **₪790**
 - E2: Google Shopping used median ~$245 × 3.32 × 1.37 × 0.85 → **₪945**
@@ -84,7 +114,7 @@ records listings by hand; they are used **only offline for tuning**, never shipp
     "source": "yad2", "seenOn": "2026-12-22", "notes": "battery 86%" }
   ```
 - Target: 20–30 rows to start, 3–5 per category (phones, laptops, consoles/gaming, audio, small + large appliances,
-  tools), mixing ages.
+  tools), mixing ages. Plus 5–10 antiques / vintage pieces whose sale price or appraisal is known.
 - `pnpm calibrate` (Deno): runs the real engine (live signals, cached) on every row and reports per-category median
   absolute % error and bias vs `askingIls × askToSold` (start 0.9).
 - Tuning: grid-search over `usedFactorIL`, `newFactorIL`, retention `R0/d`, `dealerToPrivate`, blend base weights;
@@ -97,11 +127,13 @@ records listings by hand; they are used **only offline for tuning**, never shipp
 2. Stage A: optional `release_year`, `launch_price_usd` (schema + prompt + validation).
 3. Collectors: IL dealer-used rows from Serper (free, already fetched); Google Shopping used as the primary foreign source.
 4. Estimators E1–E4 + blend + guards in `computeValuation` (pure functions; existing tests kept, new golden tests).
+   Antiques path: `item_era` fields, E1 and new-price guards off, own factor, range-only result (after `AI_QUESTIONS.md` is built).
 5. eBay Browse removed from pricing (kept behind a flag for display-only listings, or dropped).
 6. Calibration tool + first tuning on the owner's test set; ASSUMPTIONS.md updated with every parameter's source.
-7. verify:staging extended with an Israeli golden set (iPhone 13, G923, Jolida amp, an appliance).
+7. verify:staging extended with an Israeli golden set (iPhone 13, G923, Jolida amp, an appliance, a marked antique, an unmarked old piece).
 
 ## 6. Decisions needed
 - Approve replacing spec §7.4 step 6 (flat 1.15) with this blend — it changes the spec's pricing method (still deterministic).
 - eBay: drop from pricing (recommended) or keep and ask eBay for written permission.
+- Antiques: range only, no price below 5 matching pieces, and that scan is free — OK?
 - Model facts from the vision model (release year, launch price) with a curated override table — OK?

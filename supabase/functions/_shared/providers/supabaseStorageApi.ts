@@ -115,12 +115,8 @@ export abstract class SupabaseStorageApiAdapter implements StorageAdapter {
     assertSafeKey(toKey);
     const from = this.split(fromKey);
     const to = this.split(toKey);
-    await this.api('POST', '/object/copy', {
-      bucketId: from.bucket,
-      sourceKey: from.path,
-      destinationBucket: to.bucket,
-      destinationKey: to.path,
-    });
+    const body = { bucketId: from.bucket, sourceKey: from.path, destinationBucket: to.bucket, destinationKey: to.path };
+    await this.api('POST', '/object/copy', body, { 'x-upsert': 'true' }); // without it an existing target is a 409
   }
 
   /** Recursively lists object paths under a folder (Storage lists one level; folders have id null). */

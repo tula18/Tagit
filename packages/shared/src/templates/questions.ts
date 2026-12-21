@@ -24,8 +24,10 @@ export interface QuestionOption {
 export interface Question {
   id: string;
   title: Bilingual;
-  /** `ai_spec` = Stage A `missing_price_driver` replacing slot 1. */
+  /** `ai_spec` = written by the AI: a Stage A `missing_price_driver` in slot 1, or a whole AI set (aiQuestions.ts). */
   source: 'template' | 'ai_spec';
+  /** Set on AI-written questions only. A `version` answer is about the model, not its condition. */
+  kind?: 'version' | 'function' | 'cosmetic' | 'included';
   options: QuestionOption[];
 }
 
@@ -221,11 +223,14 @@ export interface QuestionSet {
 const CONSOLE_RE = /playstation|\bps[1-5]\b|\bps vita\b|xbox|nintendo|\bswitch\b|\bwii\b|game ?boy|steam deck|rog ally|legion go|\bconsole\b/i;
 const CONSOLE_ACCESSORY_RE = /\b(controller|gamepad|dualsense|dualshock|joy-?con|headset|wheel|pedals?|stick|vr|camera|charging|dock|stand|case|skin)\b/i;
 
+/** "G923 for PlayStation": what it works with, not what it is. */
+const WORKS_WITH_RE = /\b(?:for|compatible|works with)\b.*/i;
+
 export function isConsole(canonicalKey: string): boolean {
   // canonical_key = cat|brand|model|variant; a "PS5 controller" or "Xbox wheel" is gear, not a console.
+  // A platform named only in the variant ("g923|playstation pc") is what the gear works with, so it never counts.
   const [, brand = '', model = '', variant = ''] = canonicalKey.toLowerCase().split('|');
-  const text = `${brand} ${model} ${variant}`;
-  return CONSOLE_RE.test(text) && !CONSOLE_ACCESSORY_RE.test(`${model} ${variant}`);
+  return CONSOLE_RE.test(`${brand} ${model.replace(WORKS_WITH_RE, '')}`) && !CONSOLE_ACCESSORY_RE.test(`${model} ${variant}`);
 }
 
 const GAMING_GEAR_INCLUDED = q('included', L("What's included", 'מה כלול'), [
@@ -300,7 +305,10 @@ export function resolveAnswers(questions: readonly Question[], selected: readonl
       missing.push(i + 1);
       return;
     }
-    if (option.multiplier !== undefined) out.multiplier *= option.multiplier;
+    if (option.multiplier !== undefined) {
+      if (question.kind === 'version') out.specMultiplier = (out.specMultiplier ?? 1) * option.multiplier;
+      else out.multiplier *= option.multiplier;
+    }
     if (option.delta) {
       out.delta.ILS += option.delta.ILS;
       out.delta.USD += option.delta.USD;

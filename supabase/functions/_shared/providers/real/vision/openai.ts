@@ -2,7 +2,7 @@
  * OpenAIVisionAdapter (AI_VISION_PROVIDER=openai): Responses API REST with `input_image` parts and a
  * strict JSON Schema structured output (`text.format`), same Stage A contract.
  */
-import { STAGE_A_JSON_SCHEMA, STAGE_A_SYSTEM_PROMPT, buildStageAUserText } from '@tagit/shared/schemas/stageA.ts';
+import { buildStageAUserText, stageASpec } from '@tagit/shared/schemas/stageA.ts';
 
 import type { VisionProviderAdapter, VisionRequest, VisionResult } from '../../types.ts';
 import { type RealVisionConfig, VisionProviderError, httpError, imagesForTier, modelFor, parseStageA, withDeadline } from './common.ts';
@@ -25,6 +25,7 @@ export class OpenAIVisionAdapter implements VisionProviderAdapter {
 
   async identify(req: VisionRequest): Promise<VisionResult> {
     const model = modelFor(this.cfg, req);
+    const spec = stageASpec(req.questionMode);
     const fetchImpl = this.cfg.fetch ?? fetch;
     const base = (this.cfg.baseUrl ?? 'https://api.openai.com').replace(/\/$/, '');
     const images = imagesForTier(req);
@@ -37,7 +38,7 @@ export class OpenAIVisionAdapter implements VisionProviderAdapter {
         headers: { 'content-type': 'application/json', authorization: `Bearer ${this.cfg.apiKey}` },
         body: JSON.stringify({
           model,
-          instructions: STAGE_A_SYSTEM_PROMPT,
+          instructions: spec.system,
           input: [
             {
               role: 'user',
@@ -51,7 +52,7 @@ export class OpenAIVisionAdapter implements VisionProviderAdapter {
               ],
             },
           ],
-          text: { format: { type: 'json_schema', name: 'stage_a', strict: true, schema: STAGE_A_JSON_SCHEMA } },
+          text: { format: { type: 'json_schema', name: 'stage_a', strict: true, schema: spec.schema } },
           store: false,
         }),
       });

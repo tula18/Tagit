@@ -3,13 +3,12 @@
  * `responseMimeType: 'application/json'` + `responseSchema` (OpenAPI subset of the Stage A schema).
  * Paid tier only in beta/prod (spec .env note).
  */
-import { STAGE_A_JSON_SCHEMA, STAGE_A_SYSTEM_PROMPT, buildStageAUserText, toOpenApiSchema } from '@tagit/shared/schemas/stageA.ts';
+import { buildStageAUserText, stageASpec, toOpenApiSchema } from '@tagit/shared/schemas/stageA.ts';
 
 import type { VisionProviderAdapter, VisionRequest, VisionResult } from '../../types.ts';
 import { type RealVisionConfig, VisionProviderError, httpError, imagesForTier, loadBase64Images, modelFor, parseStageA, withDeadline } from './common.ts';
 
 const P = 'gemini';
-const RESPONSE_SCHEMA = toOpenApiSchema(STAGE_A_JSON_SCHEMA);
 
 interface GeminiResponse {
   candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
@@ -26,6 +25,7 @@ export class GeminiVisionAdapter implements VisionProviderAdapter {
 
   async identify(req: VisionRequest): Promise<VisionResult> {
     const model = modelFor(this.cfg, req);
+    const spec = stageASpec(req.questionMode);
     const fetchImpl = this.cfg.fetch ?? fetch;
     const base = (this.cfg.baseUrl ?? 'https://generativelanguage.googleapis.com').replace(/\/$/, '');
     const started = Date.now();
@@ -37,7 +37,7 @@ export class GeminiVisionAdapter implements VisionProviderAdapter {
         signal,
         headers: { 'content-type': 'application/json', 'x-goog-api-key': this.cfg.apiKey },
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: STAGE_A_SYSTEM_PROMPT }] },
+          systemInstruction: { parts: [{ text: spec.system }] },
           contents: [
             {
               role: 'user',
@@ -47,7 +47,7 @@ export class GeminiVisionAdapter implements VisionProviderAdapter {
               ],
             },
           ],
-          generationConfig: { responseMimeType: 'application/json', responseSchema: RESPONSE_SCHEMA, temperature: 0 },
+          generationConfig: { responseMimeType: 'application/json', responseSchema: toOpenApiSchema(spec.schema), temperature: 0 },
         }),
       });
       if (!res.ok) throw httpError(P, res.status, await res.text());

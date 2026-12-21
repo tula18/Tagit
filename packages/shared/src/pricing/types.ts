@@ -64,6 +64,11 @@ export interface StageASignals {
 export interface AnswerAdjustment {
   /** Product of every multiplier-type answer (condition-type multipliers). */
   multiplier: number;
+  /**
+   * Multiplier of the AI `version` answer (absent = 1). It describes the model, not its condition, so it is
+   * kept out of the claimed condition and of the photo-based condition ceiling.
+   */
+  specMultiplier?: number;
   /** Sum of flat deltas, per currency (e.g. Disc Edition +₪180 / +$50). */
   delta: Record<Currency, number>;
   /** Human labels of the chosen answers, in slot order (for "Adjusted for:" + listing copy). */

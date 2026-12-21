@@ -6,7 +6,7 @@
  * deadline + cross-provider fallback own retry policy).
  */
 import Anthropic from '@anthropic-ai/sdk';
-import { STAGE_A_JSON_SCHEMA, STAGE_A_SYSTEM_PROMPT, buildStageAUserText } from '@tagit/shared/schemas/stageA.ts';
+import { buildStageAUserText, stageASpec } from '@tagit/shared/schemas/stageA.ts';
 
 import type { VisionProviderAdapter, VisionRequest, VisionResult } from '../../types.ts';
 import { type RealVisionConfig, VisionProviderError, httpError, imagesForTier, modelFor, parseStageA, withDeadline } from './common.ts';
@@ -45,6 +45,7 @@ export class AnthropicVisionAdapter implements VisionProviderAdapter {
 
   async identify(req: VisionRequest): Promise<VisionResult> {
     const model = modelFor(this.cfg, req);
+    const spec = stageASpec(req.questionMode);
     const images = imagesForTier(req);
     const started = Date.now();
     const content: Anthropic.ContentBlockParam[] = images.map((img) =>
@@ -62,14 +63,14 @@ export class AnthropicVisionAdapter implements VisionProviderAdapter {
         return await this.client.messages.create(
           {
             model,
-            max_tokens: 2048,
-            system: STAGE_A_SYSTEM_PROMPT,
+            max_tokens: 3072,
+            system: spec.system,
             messages: [{ role: 'user', content }],
             ...(() => {
               const t = thinkingParams(model);
               return {
                 ...(t.thinking ? { thinking: t.thinking } : {}),
-                output_config: { format: { type: 'json_schema', schema: STAGE_A_JSON_SCHEMA }, ...(t.effort ? { effort: t.effort } : {}) },
+                output_config: { format: { type: 'json_schema', schema: spec.schema }, ...(t.effort ? { effort: t.effort } : {}) },
               };
             })(),
           } as Anthropic.MessageCreateParamsNonStreaming,

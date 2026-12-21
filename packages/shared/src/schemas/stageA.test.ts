@@ -9,6 +9,7 @@ import {
   buildCanonicalKey,
   buildStageAUserText,
   normalizeKeyPart,
+  stageASpec,
   toOpenApiSchema,
   validateStageA,
 } from './stageA.ts';
@@ -54,13 +55,42 @@ export const PS5: StageA = {
 
 describe('Stage A contract', () => {
   it('JSON Schema mirrors every Zod key (required + additionalProperties:false)', () => {
-    const zodKeys = Object.keys(StageASchema.shape).sort();
+    const zodKeys = Object.keys(StageASchema.shape)
+      .filter((k) => k !== 'questions')
+      .sort();
     const props = STAGE_A_JSON_SCHEMA.properties as Record<string, unknown>;
     assert.deepEqual(Object.keys(props).sort(), zodKeys);
     assert.deepEqual([...(STAGE_A_JSON_SCHEMA.required as string[])].sort(), zodKeys);
     assert.equal(STAGE_A_JSON_SCHEMA.additionalProperties, false);
     // No numeric/length constraints anywhere (structured outputs reject them).
     assert.doesNotMatch(JSON.stringify(STAGE_A_JSON_SCHEMA), /minimum|maximum|minLength|maxLength|minItems|maxItems/);
+  });
+
+  it('questions mode: same contract with `questions` in place of the price driver', () => {
+    const { schema, system, version } = stageASpec('ai');
+    const keys = Object.keys(StageASchema.shape)
+      .filter((k) => k !== 'missing_price_driver')
+      .sort();
+    assert.deepEqual([...(schema.required as string[])].sort(), keys);
+    assert.doesNotMatch(JSON.stringify(schema), /minimum|maximum|minLength|maxLength|minItems|maxItems|multiplier|delta/);
+    assert.doesNotMatch(system, /MISSING PRICE DRIVER/);
+    assert.match(system, /works \(the ordinary used item\)[\s\S]*SECURITY RULES/);
+    assert.doesNotMatch(system, /1\.18|0\.32/, 'the AI never sees the amounts');
+    assert.notEqual(version, stageASpec().version);
+    assert.equal(stageASpec().system, STAGE_A_SYSTEM_PROMPT);
+    const none = stageASpec('none');
+    assert.deepEqual(
+      [...(none.schema.required as string[])].sort(),
+      keys.filter((k) => k !== 'questions'),
+    );
+    assert.match(none.system, /furniture, general\.\n\nSECURITY RULES/);
+    assert.doesNotMatch(JSON.stringify(toOpenApiSchema(schema)), /anyOf|additionalProperties/);
+    const rest = Object.fromEntries(Object.entries(PS5).filter(([k]) => k !== 'missing_price_driver'));
+    const q = { kind: 'function', en: 'Works?', he: 'עובד?', answers: [{ en: 'Yes', he: 'כן', effect: 'works' }], label_hint: null };
+    const good = validateStageA({ ...rest, questions: [q] });
+    assert.ok(good.ok && good.value.questions?.length === 1 && good.value.missing_price_driver === null);
+    const bad = validateStageA({ ...rest, questions: [{ ...q, kind: 'price' }] });
+    assert.ok(bad.ok && bad.value.questions === null, 'a malformed set never fails the identification');
   });
 
   it('validates and normalizes canonical_key from identity fields', () => {

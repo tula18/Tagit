@@ -15,9 +15,9 @@ import { ActivityIndicator, Alert, Image, Linking, Pressable, StyleSheet, useWin
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/AppText';
-import { useCameraBlur } from '@/lib/cameraPrefs';
+import { previewBoxSupported, useCameraBlur } from '@/lib/cameraPrefs';
 import { cropToFrame, type Rect } from '@/lib/pregate';
-import { BarcodeIcon, CheckIcon, ChevronIcon, FlashIcon, GearIcon, ImageIcon, InfinityIcon } from '@/components/icons';
+import { BarcodeIcon, CheckIcon, ChevronIcon, FlashIcon, GearIcon, ImageIcon, InfinityIcon, RestartIcon } from '@/components/icons';
 import { Button } from '@/components/ui/Button';
 import { Sheet } from '@/components/ui/Sheet';
 import { replaceProDevice, useBilling, useRefreshBilling } from '@/features/billing/api';
@@ -71,6 +71,17 @@ function previewSize(width: number, aspect: number, maxH: number): { width: numb
   return { width: h * aspect, height: h };
 }
 
+/**
+ * Where the live preview sits (root coordinates): the full screen width at the photo's 3:4 shape, centred on the clear
+ * stage, so the whole camera width is visible and people can stand closer. Never shorter than the stage.
+ * Without native support (iOS, older builds) the preview fills the whole screen.
+ */
+function previewBoxFor(root: { width: number; height: number }, stage: Rect): Rect {
+  if (!previewBoxSupported) return { x: 0, y: 0, width: root.width, height: root.height };
+  const height = Math.max((root.width * 4) / 3, stage.height);
+  return { x: 0, y: stage.y + (stage.height - height) / 2, width: root.width, height };
+}
+
 function Corner({ style, on }: { style: object; on: boolean }) {
   return <View style={[styles.corner, style, on && { borderColor: colors.accent.emerald }]} />;
 }
@@ -98,6 +109,8 @@ export default function ScanScreen() {
   const session = useScanSession();
   const [capture, setCapture] = useState<CaptureState>(initialCapture);
   const [flash, setFlash] = useState(false);
+  const [coachBottom, setCoachBottom] = useState(0); // lower edge of the step text, stage coordinates
+  const [stageBox, setStageBox] = useState<Rect | null>(null); // = stageRect, for rendering
   const [focusPoint, setFocusPoint] = useState<[number, number, number] | null>(null);
   const [focusRing, setFocusRing] = useState<{ x: number; y: number; id: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -107,6 +120,8 @@ export default function ScanScreen() {
   const [pvWidth, setPvWidth] = useState(0);
   const [pvAspect, setPvAspect] = useState(3 / 4);
   const [busyShot, setBusyShot] = useState(false);
+  // expo-camera never answers a shot taken before the camera has opened, which would lock the shutter.
+  const [cameraReady, setCameraReady] = useState(false);
   // Market States B/C: Price Check lives here as [Camera | Price Check] (State A has its own tab).
   const marketMode = useMarketMode();
   const [scanView, setScanView] = useState<ScanView>('camera');
@@ -132,6 +147,7 @@ export default function ScanScreen() {
       return () => {
         setFocused(false);
         setBusyShot(false);
+        setCameraReady(false);
       };
     }, []),
   );
@@ -156,11 +172,9 @@ export default function ScanScreen() {
             : t('scan.quota.guest');
 
   function accept(slot: Slot, p: Parameters<typeof addPhoto>[1]) {
-    addPhoto(slot, p);
     setCapture((c) => afterShot(c));
     setNotice(null);
-    getScanSession().photos[slot]?.upload.catch((e: unknown) => {
-      if (getScanSession().photos[slot]?.uri !== p.uri) return;
+    addPhoto(slot, p, (e) => {
       removePhoto(slot);
       setCapture((c) => remove(c, slot));
       setNotice(e instanceof PregateRejectedError && e.verdict !== 'OK' ? t(PREGATE_COPY[e.verdict]) : t(errorKey(e)));
@@ -168,7 +182,7 @@ export default function ScanScreen() {
   }
 
   async function shoot() {
-    if (!capture.current || !camera.current || busyShot) return;
+    if (!capture.current || !camera.current || !cameraReady || busyShot) return;
     const slot = capture.current;
     setBusyShot(true);
     try {
@@ -179,11 +193,11 @@ export default function ScanScreen() {
         exif: true,
         skipProcessing: false,
       });
-      // Keep only what is inside the four corner marks (the preview box shows the whole sensor frame).
+      // Keep only what is inside the four corner marks.
       const root = rootRect.current;
       const st = stageRect.current;
       const f = frameRect.current;
-      const view = root && { x: 0, y: 0, width: root.width, height: root.height };
+      const view = root && st && previewBoxFor(root, st);
       const frame = st && f && { x: st.x + f.x, y: st.y + f.y, width: f.width, height: f.height };
       const framed = pic && view && frame ? await cropToFrame(pic.uri, view, frame).catch(() => null) : null;
       if (pic)
@@ -297,6 +311,14 @@ export default function ScanScreen() {
     resetScan();
     setCapture(initialCapture());
     setAnswers([null, null, null]);
+    setNotice(null);
+  }
+
+  function confirmStartOver() {
+    Alert.alert(t('scan.startOverTitle'), t('scan.startOverBody'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      { text: t('scan.startOver'), style: 'destructive', onPress: startOver },
+    ]);
   }
 
   if (showModeToggle && scanView === 'price') {
@@ -349,12 +371,19 @@ export default function ScanScreen() {
   const accuracy = [t('scan.accuracy.none'), t('scan.accuracy.one'), t('scan.accuracy.two'), t('scan.accuracy.three')][count];
   const thumb = session.photos.front?.uri ?? null;
 
-  // Camera fills the whole screen; the top and bottom panels blur it (one continuous image), the middle stays clear.
+  const camBox = stageBox && previewBoxFor(window, stageBox);
+  // Corner-mark square: as large as fits between the step text and the bottom panel, centred in that space.
+  const frameTop = coachBottom + spacing[2];
+  const frameRoom = stageBox ? stageBox.height - frameTop - FRAME_INSET : 0;
+  const frameSide = stageBox ? Math.max(0, Math.min(stageBox.width - 2 * FRAME_INSET, frameRoom)) : 0;
+  const modelId = session.photos.label?.modelId ?? null;
+  // Full-width camera in the middle; above and below it a mirrored live copy continues under the blurred panels.
   // Blur off (Settings) → solid dark panels.
   // Tap-to-focus (Android: focus + exposure at the tap, back to continuous focus after 4 s; iOS focuses continuously).
   const onStageTap = (pageX: number, pageY: number) => {
-    const x = pageX / window.width;
-    const y = pageY / window.height;
+    if (!camBox) return;
+    const x = (pageX - camBox.x) / camBox.width;
+    const y = (pageY - camBox.y) / camBox.height;
     if (x < 0 || x > 1 || y < 0 || y > 1) return;
     const id = Date.now();
     setFocusPoint([x, y, id]);
@@ -383,7 +412,11 @@ export default function ScanScreen() {
             facing="back"
             enableTorch={flash}
             animateShutter={false}
-            {...({ tagitFocusPoint: focusPoint ?? undefined } as object)}
+            onCameraReady={() => setCameraReady(true)}
+            {...({
+              tagitFocusPoint: focusPoint ?? undefined,
+              tagitPreviewBox: previewBoxSupported && camBox ? [camBox.y, camBox.height, blurOn ? 1 : 0] : undefined,
+            } as object)}
           />
         ) : null}
       </BlurTargetView>
@@ -426,14 +459,26 @@ export default function ScanScreen() {
         style={styles.stage}
         onLayout={(e) => {
           stageRect.current = e.nativeEvent.layout;
+          setStageBox(e.nativeEvent.layout);
         }}
         onTouchEnd={(e) => onStageTap(e.nativeEvent.pageX, e.nativeEvent.pageY)}
       >
-        <View style={styles.coachWrap}>
+        <View style={styles.coachWrap} onLayout={(e) => setCoachBottom(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}>
           {showModeToggle ? <ScanModeToggle value="camera" onChange={setScanView} /> : null}
           <View style={[styles.coachPill, finished && { borderColor: colors.border.emeraldSelected }]}>
             <AppText variant="bodySm">{notice ?? coach}</AppText>
           </View>
+        </View>
+
+        <View
+          style={[styles.reticle, { top: frameTop + Math.max(0, (frameRoom - frameSide) / 2), width: frameSide, height: frameSide }]}
+          pointerEvents="none"
+          onLayout={(e) => (frameRect.current = e.nativeEvent.layout)}
+        >
+          <Corner on={count > 0} style={styles.cornerTopStart} />
+          <Corner on={count > 0} style={styles.cornerTopEnd} />
+          <Corner on={count > 0} style={styles.cornerBottomStart} />
+          <Corner on={count > 0} style={styles.cornerBottomEnd} />
           <View style={styles.accPill}>
             <View style={styles.bars}>
               {[6, 9, 12].map((h, i) => (
@@ -444,18 +489,11 @@ export default function ScanScreen() {
               {accuracy}
             </AppText>
           </View>
-        </View>
-
-        <View style={styles.reticle} pointerEvents="none" onLayout={(e) => (frameRect.current = e.nativeEvent.layout)}>
-          <Corner on={count > 0} style={styles.cornerTopStart} />
-          <Corner on={count > 0} style={styles.cornerTopEnd} />
-          <Corner on={count > 0} style={styles.cornerBottomStart} />
-          <Corner on={count > 0} style={styles.cornerBottomEnd} />
-          {capture.current === 'label' ? (
+          {modelId ? (
             <View style={styles.ocrBadge}>
               <BarcodeIcon size={14} color={colors.text.onEmerald} />
               <AppText variant="tagMicro" style={{ color: colors.text.onEmerald }}>
-                {t('scan.modelIdDetected')}
+                {t('scan.modelIdDetected')} · {modelId}
               </AppText>
             </View>
           ) : null}
@@ -502,6 +540,21 @@ export default function ScanScreen() {
         </View>
 
         <View style={styles.tray}>
+          {SLOTS.some((s) => capture.slots[s] !== 'empty') ? (
+            <Pressable
+              testID="start-over"
+              accessibilityRole="button"
+              disabled={busyShot}
+              onPress={confirmStartOver}
+              hitSlop={8}
+              style={[styles.startOver, busyShot && { opacity: 0.4 }]}
+            >
+              <RestartIcon size={18} color={colors.text.primary} />
+              <AppText variant="bodySm" numberOfLines={1} style={{ fontSize: 12 }}>
+                {t('scan.startOver')}
+              </AppText>
+            </Pressable>
+          ) : null}
           {SLOTS.map((s) => {
             const photo = session.photos[s];
             return (
@@ -541,9 +594,9 @@ export default function ScanScreen() {
             testID="shutter"
             accessibilityRole="button"
             accessibilityLabel={t('scan.shutter')}
-            disabled={finished || busyShot}
+            disabled={finished || busyShot || !cameraReady}
             onPress={() => void shoot()}
-            style={[styles.shutter, (finished || busyShot) && { opacity: 0.4 }]}
+            style={[styles.shutter, (finished || busyShot || !cameraReady) && { opacity: 0.4 }]}
           >
             <View style={styles.shutterInner} />
           </Pressable>
@@ -564,10 +617,12 @@ export default function ScanScreen() {
           {thumb ? <Image source={{ uri: thumb }} style={styles.overlayPhoto} /> : null}
           <View style={styles.row}>
             <ActivityIndicator color={colors.accent.emerald} />
-            <AppText variant="titleItem">{t('scan.identifying')}</AppText>
+            <AppText variant="titleItem" accessibilityLiveRegion="polite">
+              {t(session.waitHint === 'closer_look' ? 'scan.closerLook' : 'scan.identifying')}
+            </AppText>
           </View>
-          <AppText variant="bodySm" style={{ color: colors.text.secondary }}>
-            {t('scan.checking')}
+          <AppText variant="bodySm" style={styles.overlayHint} accessibilityLiveRegion="polite">
+            {t(session.waitHint === 'closer_look' ? 'scan.closerLookBody' : session.waitHint === 'slow' ? 'scan.slowBody' : 'scan.checking')}
           </AppText>
         </View>
       ) : null}
@@ -576,6 +631,7 @@ export default function ScanScreen() {
         <QuestionsSheet
           visible
           identify={session.identify}
+          nameCorrected={session.nameCorrected}
           thumbUri={thumb}
           answers={answers}
           onAnswer={(i, id) => setAnswers((a) => a.map((x, j) => (j === i ? id : x)))}
@@ -635,6 +691,8 @@ export default function ScanScreen() {
 }
 
 const CORNER = metrics.reticleCorner;
+const CORNER_RADIUS = 6; // slightly rounded corner marks (owner request)
+const FRAME_INSET = spacing[3]; // smallest gap between the corner-mark square and the clear area's edges
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg.canvas },
@@ -678,9 +736,10 @@ const styles = StyleSheet.create({
     borderRadius: extraRadii.stepChip,
     paddingHorizontal: spacing[3],
     paddingVertical: spacing[2],
-    maxWidth: '90%',
+    maxWidth: '95%',
   },
   accPill: {
+    marginTop: spacing[2],
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing[2],
@@ -694,11 +753,10 @@ const styles = StyleSheet.create({
   stage: { flex: 1, overflow: 'hidden' },
   focusRing: { position: 'absolute', width: 64, height: 64, borderRadius: 12, borderWidth: 2, borderColor: colors.accent.emerald, zIndex: 5 },
   reticle: {
-    flex: 1,
-    marginHorizontal: spacing[7],
-    marginVertical: spacing[5],
+    position: 'absolute',
+    alignSelf: 'center',
     alignItems: 'center',
-    justifyContent: 'flex-end',
+    justifyContent: 'space-between',
   },
   corner: {
     position: 'absolute',
@@ -706,19 +764,21 @@ const styles = StyleSheet.create({
     height: CORNER,
     borderColor: 'rgba(255, 255, 255, 0.4)',
   },
-  cornerTopStart: { top: 0, start: 0, borderTopWidth: 2, borderStartWidth: 2 },
-  cornerTopEnd: { top: 0, end: 0, borderTopWidth: 2, borderEndWidth: 2 },
+  cornerTopStart: { top: 0, start: 0, borderTopWidth: 2, borderStartWidth: 2, borderTopStartRadius: CORNER_RADIUS },
+  cornerTopEnd: { top: 0, end: 0, borderTopWidth: 2, borderEndWidth: 2, borderTopEndRadius: CORNER_RADIUS },
   cornerBottomStart: {
     bottom: 0,
     start: 0,
     borderBottomWidth: 2,
     borderStartWidth: 2,
+    borderBottomStartRadius: CORNER_RADIUS,
   },
   cornerBottomEnd: {
     bottom: 0,
     end: 0,
     borderBottomWidth: 2,
     borderEndWidth: 2,
+    borderBottomEndRadius: CORNER_RADIUS,
   },
   ocrBadge: {
     flexDirection: 'row',
@@ -776,6 +836,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  startOver: { position: 'absolute', start: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', gap: 2 },
   thCur: { borderColor: colors.border.emeraldSelected },
   shutRow: { flexDirection: 'row', alignItems: 'center' },
   shutSide: { flex: 1 },
@@ -823,6 +884,7 @@ const styles = StyleSheet.create({
     borderRadius: extraRadii.frame,
     marginBottom: spacing[4],
   },
+  overlayHint: { color: colors.text.secondary, textAlign: 'center', paddingHorizontal: spacing[6] },
   previewWrap: { alignItems: 'center' },
   previewImg: {
     borderRadius: extraRadii.frame,

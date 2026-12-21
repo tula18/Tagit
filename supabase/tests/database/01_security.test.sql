@@ -37,7 +37,7 @@ select is(
   (select array_agg(t order by t) from unnest(array[
       'device_quotas','user_devices','attestation_nonces','app_attest_keys','scan_quotas',
       'revenuecat_entitlements','rc_events_seen','pro_devices','ad_rewards','referrals',
-      'rate_limits','service_tokens','item_cache','photo_hashes','listing_reports','phone_reveal_log'
+      'rate_limits','service_tokens','item_cache','item_questions','photo_hashes','listing_reports','phone_reveal_log'
     ]) as t
     where has_table_privilege('authenticated', format('public.%I', t), 'SELECT')
        or has_table_privilege('authenticated', format('public.%I', t), 'INSERT')

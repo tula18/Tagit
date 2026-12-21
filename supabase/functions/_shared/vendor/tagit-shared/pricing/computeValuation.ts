@@ -77,6 +77,7 @@ export function computeValuation(input: ValuationInput): Valuation {
   const multiplier = a.is_for_parts_only
     ? FOR_PARTS_MULTIPLIER
     : Math.min(answers.multiplier, CONDITION_MULTIPLIER_CAP[condition]);
+  const spec = a.is_for_parts_only ? 1 : (answers.specMultiplier ?? 1);
   const delta = a.is_for_parts_only ? 0 : answers.delta[currency];
 
   const top = a.top_3_alternates;
@@ -121,7 +122,7 @@ export function computeValuation(input: ValuationInput): Valuation {
   }
   const iqrRatio = med > 0 ? (p75 - p25) / med : 0;
 
-  const apply = (q: number) => Math.max(0, q * multiplier + delta);
+  const apply = (q: number) => Math.max(0, q * multiplier * spec + delta);
   let quick = apply(p25);
   let fair = apply(med);
   let topD = Math.min(apply(p75), fair * TOP_DOLLAR_MAX);

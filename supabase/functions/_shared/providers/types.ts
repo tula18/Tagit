@@ -4,7 +4,7 @@
  */
 import type { AdapterInfo, VisionProviderName } from '@tagit/shared/env.ts';
 
-import type { StageA } from '@tagit/shared/schemas/stageA.ts';
+import type { QuestionMode, StageA } from '@tagit/shared/schemas/stageA.ts';
 
 export type { StageA };
 
@@ -15,6 +15,8 @@ export interface VisionRequest {
   locale: 'he' | 'en';
   tier: 'fast' | 'escalation'; // fast = 1 photo; escalation = up to 3 photos
   timeoutMs: number;
+  /** AI_QUESTIONS=on: 'ai' = also write the 3 questions, 'none' = identify only (docs/AI_QUESTIONS.md). */
+  questionMode?: QuestionMode;
   /** dHash of Photo 1 (hex) — the dev mock picks its default fixture item from it. */
   dhash?: string;
   /** Dev Menu scenario (honoured only by MockVisionAdapter in APP_ENV=dev). */
@@ -93,6 +95,7 @@ export interface StorageAdapter extends AdapterInfo {
   signedGetUrl(key: string, expiresInSeconds: number): Promise<string>;
   /** Server-side read (sha256 re-check, base64 for providers that need inline bytes); null if absent. */
   getObject(key: string): Promise<Uint8Array | null>;
+  /** Overwrites an existing target. */
   copy(fromKey: string, toKey: string): Promise<void>;
   /** Deletes every object under a prefix; returns the number removed. */
   deletePrefix(prefix: string): Promise<number>;

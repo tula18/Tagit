@@ -2,7 +2,6 @@ import {
   afterShot,
   allAnswered,
   canGetPrice,
-  deltaLabel,
   dhashHex,
   errorKey,
   formatMoney,
@@ -61,13 +60,9 @@ describe('helpers', () => {
     expect(allAnswered(['a', 'b', 'c'])).toBe(true);
   });
 
-  it('formats money and deltas', () => {
+  it('formats money', () => {
     expect(formatMoney(1240.4, 'ILS')).toBe('₪1,240');
     expect(formatMoney(366, 'USD')).toBe('$366');
-    expect(deltaLabel({ ILS: 180, USD: 50 }, 'ILS')).toBe('+₪180');
-    expect(deltaLabel({ ILS: -90, USD: -25 }, 'USD')).toBe('−$25');
-    expect(deltaLabel({ ILS: 0, USD: 0 }, 'ILS')).toBeNull();
-    expect(deltaLabel(undefined, 'ILS')).toBeNull();
   });
 
   it('maps API errors to copy keys', () => {

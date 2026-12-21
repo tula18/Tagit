@@ -1,4 +1,4 @@
-import { extractModelTokens, isValidGtin, pickGtin, summarizeOcr, toGtin14 } from './ocrParse';
+import { detectedModelId, extractModelTokens, isValidGtin, pickGtin, summarizeOcr, toGtin14 } from './ocrParse';
 
 describe('barcodes', () => {
   it('validates GS1 check digits', () => {
@@ -44,5 +44,27 @@ describe('label OCR', () => {
   });
   it('reports no label text when nothing Latin was read', () => {
     expect(summarizeOcr(['שלום'])).toEqual({ latinLines: [], modelTokens: [], hebrewDetected: true, labelText: null });
+  });
+});
+
+describe('split model numbers', () => {
+  it('joins the pieces OCR split after "Model"', () => {
+    expect(detectedModelId({ ...summarizeOcr(['R', 'SJOLIDA', 'Stereo Tube Amplifier\nModel JD 1 02B']), gtin: null })).toBe('JD102B');
+  });
+  it('leaves whole tokens and ordinary words alone', () => {
+    expect(extractModelTokens(['Model A2968 EMC 3500'])).toEqual(['A2968']);
+    expect(extractModelTokens(['Model No: WH-1000XM5'])).toEqual(['WH-1000XM5']);
+    expect(extractModelTokens(['New model of the year'])).toEqual([]);
+  });
+});
+
+describe('detectedModelId', () => {
+  it('shows a model number, skipping capacities and ratings', () => {
+    expect(detectedModelId({ modelTokens: ['230V', '256GB', 'JD102B'], gtin: null })).toBe('JD102B');
+  });
+  it('falls back to the barcode, and shows nothing when nothing was read', () => {
+    expect(detectedModelId({ modelTokens: ['50HZ'], gtin: '00711719541028' })).toBe('711719541028');
+    expect(detectedModelId({ modelTokens: [], gtin: null })).toBeNull();
+    expect(detectedModelId(null)).toBeNull();
   });
 });

@@ -9,6 +9,9 @@ import { useSyncExternalStore } from 'react';
 
 import { usePowerSaveMode } from '../../modules/power-mode';
 
+/** True on Android builds whose expo-camera has the full-width preview box (plugins/withCameraTextureView.js). */
+export const previewBoxSupported = requireOptionalNativeModule<{ tagitPreviewBox?: boolean }>('ExpoCamera')?.tagitPreviewBox === true;
+
 export const CAMERA_BLUR_KEY = 'tagit.cameraBlur';
 
 /** False on builds without the expo-blur native module (older dev clients): those always get plain panels. */

@@ -87,6 +87,7 @@ Deno.test('local signed GET, copy across buckets, public URL', async () => {
   assertEquals(f.calls[0]!.body, { expiresIn: 60 });
   await s.copy('temp-scans/u1/s1/front.webp', 'users/u1/scans/s1/front.webp');
   assertEquals(f.calls[1]!.url, 'http://kong:8000/storage/v1/object/copy');
+  assertEquals(f.calls[1]!.headers['x-upsert'], 'true', 'a new photo replaces the one already there');
   assertEquals(f.calls[1]!.body, {
     bucketId: 'dev-temp-scans',
     sourceKey: 'u1/s1/front.webp',

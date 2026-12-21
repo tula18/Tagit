@@ -8,7 +8,7 @@ import { validateStageA } from '@tagit/shared/schemas/stageA.ts';
 
 import type { CompsProviderAdapter, CompsQuery, CompsResult, VisionProviderAdapter, VisionRequest, VisionResult } from '../types.ts';
 import { VisionProviderError } from '../real/vision/common.ts';
-import { type DevScenario, isDevScenario, mockComps, mockStageA } from './fixtures.ts';
+import { type DevScenario, isDevScenario, mockComps, mockStageA, PS5_QUESTIONS } from './fixtures.ts';
 
 const sleep = (ms: number) => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve());
 
@@ -27,6 +27,7 @@ export class MockVisionAdapter implements VisionProviderAdapter {
   readonly isMock = true;
   readonly provider = 'mock' as const;
   /** Calls per tier — lets tests assert the escalation path ran. */
+  questions = PS5_QUESTIONS; // tests swap it
   readonly calls: { tier: string; model: string; inline: boolean }[] = [];
 
   constructor(private readonly cfg: MockConfig) {}
@@ -37,7 +38,12 @@ export class MockVisionAdapter implements VisionProviderAdapter {
     this.calls.push({ tier: req.tier, model, inline: req.images.every((i) => !!i.base64 && !i.signedUrl) });
     await sleep(Math.min(this.cfg.latencyMs, req.timeoutMs));
     if (scenario === 'stage_a_failure') throw new VisionProviderError('http_5xx', 'mock', 'simulated provider outage (stage_a_failure)', 503);
-    const v = validateStageA(mockStageA(scenario, req.dhash, req.tier));
+    const a = mockStageA(scenario, req.dhash, req.tier);
+    const v = validateStageA(
+      !req.questionMode || req.questionMode === 'driver'
+        ? a
+        : { ...a, missing_price_driver: null, questions: req.questionMode === 'ai' && a.model?.startsWith('PlayStation 5') ? this.questions : null },
+    );
     if (!v.ok) throw new VisionProviderError('schema', 'mock', v.issues.join('; '));
     return { stageA: v.value, provider: 'mock', model, latencyMs: this.cfg.latencyMs, usage: { inputTokens: 0, outputTokens: 0 } };
   }

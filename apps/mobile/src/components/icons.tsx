@@ -78,6 +78,7 @@ function StrokeIcon({ size = 18, color, d }: IconProps & { d: string[] }) {
 
 export const FlashIcon = (p: IconProps & { off?: boolean }) => <StrokeIcon {...p} d={['M13 2 3 14h9l-1 8 10-12h-9l1-8z', ...(p.off ? ['M2 2l20 20'] : [])]} />;
 export const ImageIcon = (p: IconProps) => <StrokeIcon {...p} d={['M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3z', 'M9 7a2 2 0 1 0 0 4 2 2 0 0 0 0-4z', 'm21 15-5-5L5 21']} />;
+export const RestartIcon = (p: IconProps) => <StrokeIcon {...p} d={['M3.5 12a8.5 8.5 0 1 0 2.7-6.2L3.5 8.5', 'M3.5 3.5v5h5']} />;
 export const CheckIcon = (p: IconProps) => <StrokeIcon {...p} d={['M20 6 9 17l-5-5']} />;
 export const CloseIcon = (p: IconProps) => <StrokeIcon {...p} d={['M18 6 6 18M6 6l12 12']} />;
 export const BackIcon = (p: IconProps) => <StrokeIcon {...p} d={['m15 18-6-6 6-6']} />;

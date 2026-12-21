@@ -217,6 +217,13 @@ describe('gaming: consoles vs gear', () => {
     assert.equal(isConsole('gaming|logitech|g923|racing wheel and pedals for playstation and pc trueforce'), false);
     assert.equal(isConsole('gaming|sony|dualsense controller|white'), false);
     assert.equal(isConsole('gaming|steelseries|arctis nova 7|'), false);
+    assert.equal(isConsole('gaming||playstation 5|'), true);
+    assert.equal(isConsole('gaming|valve|steam deck|512gb'), true);
+    assert.equal(isConsole('gaming|asus|rog ally|z1 extreme'), true);
+    // Names the AI really returned for one Logitech G923 wheel (staging, 2026-12-21).
+    for (const k of ['g923|', 'g923|playstation pc', 'g923|playstation pc trueforce', 'g923 trueforce|playstation pc', 'g923 for playstation|', 'g923 racing wheel|xbox', 'g29 driving force|playstation']) {
+      assert.equal(isConsole(`gaming|logitech|${k}`), false, k);
+    }
     const wheel = buildQuestions('gaming', null, null, 'gaming|logitech|g923|racing wheel and pedals for playstation and pc trueforce');
     assert.deepEqual(wheel.questions.map((q) => q.id), ['cosmetic', 'condition', 'included']);
     assert.ok(!JSON.stringify(wheel.questions).includes('Controller'));

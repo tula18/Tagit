@@ -39,11 +39,27 @@ export function pickGtin(hits: readonly BarcodeHit[]): string | null {
 }
 
 /**
+ * OCR often splits a printed model number ("Model JD 1 02B" for JD102B). After the word "Model" / "דגם", short pieces
+ * (≤ 3 characters) are joined back together; a piece that is already a full token is left to extractModelTokens.
+ */
+function spacedModel(line: string): string | null {
+  const after = /(?:\bMODEL|\bMOD\.|\bM\/N|דגם)(?:\s*(?:NO|NUMBER|NAME)\b)?[\s.:#]*(.+)$/.exec(line.toUpperCase())?.[1];
+  if (!after) return null;
+  const pieces: string[] = [];
+  for (const p of after.trim().split(/\s+/)) {
+    if (p.length > 3 || !/^[A-Z0-9-]+$/.test(p)) break;
+    pieces.push(p);
+  }
+  const joined = pieces.join('');
+  return pieces.length > 1 && joined.length >= 4 && joined.length <= 12 && /[A-Z]/.test(joined) && /\d/.test(joined) ? joined : null;
+}
+
+/**
  * Model-number-like tokens from label OCR: letters+digits mixes, optionally dashed
  * ("CFI-2016", "WH-1000XM5", "A2968", "SM-S918B"). Pure numbers and plain words are dropped.
  */
 export function extractModelTokens(lines: readonly string[]): string[] {
-  const out: string[] = [];
+  const out: string[] = lines.flatMap((l) => l.split('\n')).flatMap((l) => spacedModel(l) ?? []);
   for (const line of lines) {
     for (const raw of line.toUpperCase().split(/[\s,;:/()]+/)) {
       const t = raw.replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g, '');
@@ -54,6 +70,15 @@ export function extractModelTokens(lines: readonly string[]): string[] {
     }
   }
   return out;
+}
+
+/** Capacities and electrical ratings look like model tokens but identify nothing ("256GB", "230V", "50HZ"). */
+const SPEC_TOKEN = /^\d+(-\d+)?(GB|TB|MB|HZ|KHZ|MHZ|GHZ|V|VAC|VDC|W|KW|A|MA|MAH|WH|MM|CM|KG|G|ML|L|K|P|FPS)$/;
+
+/** What the "Model ID detected" tag shows for a label photo: a model number, else the product barcode, else nothing. */
+export function detectedModelId(label: { modelTokens: readonly string[]; gtin: string | null } | null): string | null {
+  if (!label) return null;
+  return label.modelTokens.find((t) => !SPEC_TOKEN.test(t)) ?? label.gtin?.replace(/^0+/, '') ?? null;
 }
 
 export interface OcrSummary {

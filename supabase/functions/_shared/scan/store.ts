@@ -6,6 +6,8 @@
 import type { ProDevice } from '@tagit/shared/billing/index.ts';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { StageA } from '@tagit/shared/schemas/stageA.ts';
+import type { AiQuestion } from '@tagit/shared/templates/aiQuestions.ts';
+import type { QuestionSet } from '@tagit/shared/templates/questions.ts';
 
 import type { Comp } from '../providers/types.ts';
 import type { CacheRow, CompsStore } from './comps.ts';
@@ -24,6 +26,10 @@ export interface ScanContext {
   barcode_gtin: string | null;
   locale: 'he' | 'en';
   slots: string[];
+  /** sha256 per uploaded photo, to notice a new detail or label photo. Missing on scans made before 2026-12-22. */
+  photo_hashes?: Record<string, string>;
+  /** How often new photos re-identified this scan. */
+  relooks?: number;
 }
 
 export interface StoredComps {
@@ -38,6 +44,12 @@ export interface StoredComps {
   sources?: { name: string; ok: boolean; count: number; ms: number; error?: string }[];
 }
 
+/** The questions a scan showed and the identity they were written for (scans.questions_json). */
+export interface StoredQuestions {
+  key: string;
+  set: QuestionSet;
+}
+
 export interface ScanRow {
   id: string;
   user_id: string;
@@ -47,6 +59,8 @@ export interface ScanRow {
   photo_paths: string[];
   context: ScanContext | null;
   stage_a: StageA | null;
+  /** Null on scans made before 2026-12-22. */
+  questions: StoredQuestions | null;
   comps: StoredComps | null;
   valuation: Record<string, unknown> | null;
   counted: boolean;
@@ -102,7 +116,10 @@ export interface ScanStore extends CompsStore {
     patch: Partial<{
       status: ScanStatus;
       stage_a: StageA;
-      comps: StoredComps;
+      questions: StoredQuestions;
+      /** Null while comps for a new identity are being fetched. */
+      comps: StoredComps | null;
+      context: ScanContext;
       model_versions: unknown;
       unsafe_delete_at: string;
       photo_paths: string[];
@@ -110,6 +127,10 @@ export interface ScanStore extends CompsStore {
     }>,
   ): Promise<void>;
   getScan(id: string, userId: string): Promise<ScanRow | null>;
+  /** AI questions saved for this model, or null. */
+  modelQuestions(key: string, version: string): Promise<AiQuestion[] | null>;
+  /** Saves the first set for a model; returns the one that is stored (an earlier scan may have won). */
+  saveModelQuestions(key: string, version: string, questions: AiQuestion[]): Promise<AiQuestion[]>;
   uploadHashes(userId: string, scanId: string): Promise<Record<string, string | null>>;
   consumeCaptureToken(token: string, userId: string): Promise<boolean>;
   fxIlsPerUsd(): Promise<number>;
@@ -133,6 +154,7 @@ function rowFrom(r: Record<string, unknown>): ScanRow {
     photo_paths: (r.photo_paths as string[]) ?? [],
     context: (r.provenance_json as ScanContext | null) ?? null,
     stage_a: (r.stage_a_json as StageA | null) ?? null,
+    questions: (r.questions_json as StoredQuestions | null) ?? null,
     comps: (r.comps_json as StoredComps | null) ?? null,
     valuation: (r.valuation_json as Record<string, unknown> | null) ?? null,
     counted: r.counted === true,
@@ -202,7 +224,9 @@ export class SupabaseScanStore implements ScanStore {
     const cols: Record<string, unknown> = {};
     if (patch.status) cols.status = patch.status;
     if (patch.stage_a) cols.stage_a_json = patch.stage_a;
-    if (patch.comps) cols.comps_json = patch.comps;
+    if (patch.questions) cols.questions_json = patch.questions;
+    if (patch.comps !== undefined) cols.comps_json = patch.comps;
+    if (patch.context) cols.provenance_json = patch.context;
     if (patch.model_versions) cols.model_versions = patch.model_versions;
     if (patch.unsafe_delete_at) cols.unsafe_delete_at = patch.unsafe_delete_at;
     if (patch.photo_paths) cols.photo_paths = patch.photo_paths;
@@ -215,6 +239,19 @@ export class SupabaseScanStore implements ScanStore {
     const { data, error } = await this.db.from('scans').select('*').eq('id', id).eq('user_id', userId).maybeSingle();
     if (error) throw new Error(`get scan: ${error.message}`);
     return data ? rowFrom(data) : null;
+  }
+
+  async modelQuestions(key: string, version: string): Promise<AiQuestion[] | null> {
+    const { data, error } = await this.db.from('item_questions').select('questions_json').eq('normalized_key', key).eq('version', version).maybeSingle();
+    if (error) throw new Error(`model questions: ${error.message}`);
+    return (data?.questions_json as AiQuestion[] | undefined) ?? null;
+  }
+
+  async saveModelQuestions(key: string, version: string, questions: AiQuestion[]): Promise<AiQuestion[]> {
+    const { error } = await this.db.from('item_questions').insert({ normalized_key: key, version, questions_json: questions });
+    if (!error) return questions;
+    if (error.code !== '23505') throw new Error(`save model questions: ${error.message}`);
+    return (await this.modelQuestions(key, version)) ?? questions;
   }
 
   async uploadHashes(userId: string, scanId: string): Promise<Record<string, string | null>> {
