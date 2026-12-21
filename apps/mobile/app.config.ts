@@ -132,6 +132,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ...(isDev ? [] : ['expo-apple-authentication']),
     // Local Windows builds: long-path-safe CMake (no-op on macOS/Linux/EAS).
     './plugins/withWindowsLongPathCmake',
+    // Android camera preview as a TextureView so the scan screen's blurred panels can sample it.
+    './plugins/withCameraTextureView',
     ...admobPlugin,
   ],
   experiments: { typedRoutes: true },

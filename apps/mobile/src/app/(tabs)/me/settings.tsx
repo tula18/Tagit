@@ -21,6 +21,7 @@ import type { AppCurrency, AppLanguage } from '@/i18n';
 import { currentSession } from '@/lib/auth';
 import { applyLanguage } from '@/lib/direction';
 import { marketRoutesEnabled, useMarketMode } from '@/lib/flags';
+import { setCameraBlur, useCameraBlurSetting } from '@/lib/cameraPrefs';
 import { useLocale } from '@/lib/locale';
 import { mirrorIfRTL } from '@/lib/rtl';
 import { getSupabase } from '@/lib/supabase';
@@ -33,12 +34,38 @@ const SUPPORT_EMAIL = process.env.EXPO_PUBLIC_SUPPORT_EMAIL || 'support@tagit.ap
 
 type DevMenuProps = { visible: boolean; onClose: () => void };
 
-function Row({ label, value, onPress, danger, testID }: { label: string; value?: string; onPress?: () => void; danger?: boolean; testID?: string }) {
+function Row({
+  label,
+  hint,
+  value,
+  onPress,
+  danger,
+  testID,
+}: {
+  label: string;
+  hint?: string;
+  value?: string;
+  onPress?: () => void;
+  danger?: boolean;
+  testID?: string;
+}) {
+  const title = (
+    <AppText variant="bodyMd" style={danger ? { color: colors.semantic.coral } : undefined}>
+      {label}
+    </AppText>
+  );
   return (
-    <Pressable testID={testID} accessibilityRole="button" onPress={onPress} style={styles.row}>
-      <AppText variant="bodyMd" style={danger ? { color: colors.semantic.coral } : undefined}>
-        {label}
-      </AppText>
+    <Pressable testID={testID} accessibilityRole="button" onPress={onPress} style={[styles.row, hint ? styles.rowHinted : null]}>
+      {hint ? (
+        <View style={styles.rowText}>
+          {title}
+          <AppText variant="bodySm" style={styles.hint}>
+            {hint}
+          </AppText>
+        </View>
+      ) : (
+        title
+      )}
       {value ? (
         <AppText variant="bodyMd" style={styles.value}>
           {value}
@@ -53,6 +80,7 @@ export default function SettingsScreen() {
   // Blocked users = Market chat moderation: only in Market State C. Safe Deal guide stays (useful for any second-hand deal).
   const marketLive = marketRoutesEnabled(useMarketMode());
   const { language, isRTL, currency, setCurrency } = useLocale();
+  const cameraBlur = useCameraBlurSetting();
   const insets = useSafeAreaInsets();
   const taps = useRef({ count: 0, at: 0 });
   const env = getClientEnv();
@@ -138,6 +166,14 @@ export default function SettingsScreen() {
         <Row label={t('settings.language')} value={language === 'he' ? t('settings.languageHe') : t('settings.languageEn')} onPress={chooseLanguage} />
         <View style={styles.divider} />
         <Row label={t('settings.currency')} value={currency === 'ILS' ? t('settings.currencyIls') : t('settings.currencyUsd')} onPress={chooseCurrency} />
+        <View style={styles.divider} />
+        <Row
+          testID="settings-camera-blur"
+          label={t('settings.cameraBlur')}
+          hint={t('settings.cameraBlurHint')}
+          value={cameraBlur ? t('settings.on') : t('settings.off')}
+          onPress={() => setCameraBlur(!cameraBlur)}
+        />
       </View>
 
       <View style={[styles.card, { marginTop: spacing[4] }]}>
@@ -193,6 +229,9 @@ const styles = StyleSheet.create({
     borderWidth: metrics.hairline,
     borderColor: colors.border.hairline,
   },
+  rowHinted: { paddingVertical: spacing[3] },
+  rowText: { flex: 1, gap: spacing[1], paddingEnd: spacing[3] },
+  hint: { color: colors.text.secondary },
   row: {
     minHeight: metrics.optionRowMin + 4,
     flexDirection: 'row',

@@ -1,6 +1,6 @@
 import UPNG from 'upng-js';
 
-import { analyzePhoto, base64ToBytes, encodeForUpload, pngBase64ToGray, uploadResize } from './pregate';
+import { analyzePhoto, base64ToBytes, coverBox, encodeForUpload, frameCrop, pngBase64ToGray, uploadResize } from './pregate';
 
 const mockSaveAsync = jest.fn();
 const mockResize = jest.fn();
@@ -72,5 +72,37 @@ describe('pregate (native glue)', () => {
     mockResize.mockReset();
     await encodeForUpload('file:///small.jpg', 800, 600);
     expect(mockResize).not.toHaveBeenCalled();
+  });
+
+  it('frameCrop: maps the on-screen corner frame onto the photo', () => {
+    // 390pt-wide screen, preview box 390×520 starting at y=47 (status bar); photo 3000×4000 → scale 7.692.
+    const box = { x: 0, y: 47, width: 390, height: 520 };
+    const frame = { x: 32, y: 180, width: 326, height: 360 };
+    expect(frameCrop({ width: 3000, height: 4000 }, box, frame)).toEqual({ originX: 246, originY: 1023, width: 2508, height: 2769 });
+    // Frame spilling past the preview is clamped to the photo edges.
+    expect(frameCrop({ width: 3000, height: 4000 }, box, { x: -10, y: 100, width: 500, height: 700 })).toEqual({
+      originX: 0,
+      originY: 408,
+      width: 3000,
+      height: 3592,
+    });
+  });
+
+  it('frameCrop: nothing to crop → null', () => {
+    const box = { x: 0, y: 0, width: 390, height: 520 };
+    expect(frameCrop({ width: 3000, height: 4000 }, box, box)).toBeNull();
+    expect(frameCrop({ width: 0, height: 0 }, box, box)).toBeNull();
+  });
+
+  it('coverBox: a 3:4 photo filling a wider view overflows top and bottom, centred', () => {
+    const view = { x: 0, y: 0, width: 400, height: 400 };
+    expect(coverBox({ width: 960, height: 1280 }, view)).toEqual({ x: 0, y: -66.66666666666669, width: 400, height: 533.3333333333334 });
+    // Frame = the whole visible square → the centre square of the photo.
+    expect(frameCrop({ width: 960, height: 1280 }, coverBox({ width: 960, height: 1280 }, view), view)).toEqual({
+      originX: 0,
+      originY: 160,
+      width: 960,
+      height: 960,
+    });
   });
 });

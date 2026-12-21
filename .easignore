@@ -9,15 +9,13 @@ apps/mobile/.env.*
 supabase/functions/.env
 **/node_modules/
 **/.expo/
-apps/mobile/android/.gradle/
-apps/mobile/android/app/build/
-apps/mobile/android/build/
-apps/mobile/ios/build/
+# Native folders are generated (git-ignored): EAS runs prebuild itself so every config plugin applies
+# (e.g. plugins/withCameraTextureView edits expo-camera in node_modules at prebuild).
+apps/mobile/android/
+apps/mobile/ios/
 **/coverage/
 supabase/.temp/
 .git/
-apps/mobile/android/app/.cxx/
-apps/mobile/android/.kotlin/
 **/*.apk
 **/*.aab
 # Machine-specific SDK/CMake paths (Windows) break the Linux build server.

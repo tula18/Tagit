@@ -28,6 +28,9 @@ export interface VendorKeys {
 /** Google Shopping condition labels that mean second-hand ("Pre-owned", "Used", "Refurbished"). */
 const USED_CONDITION_RE = /pre-?owned|used|refurb/i;
 
+/** Google Lens via Scrapingdog / SearchAPI routinely needs 4–7 s; it runs while the user answers questions. */
+export const LENS_TIMEOUT_MS = 8000;
+
 export type CompsPart = NonNullable<CompsQuery['parts']>[number];
 
 /** Opens after 3 consecutive failures; half-opens after 60s. Per isolate (best effort). */
@@ -109,8 +112,11 @@ export class VendorCompsAdapter implements CompsProviderAdapter {
         this.chain([
           ['scrapingdog', (s) => this.lensScrapingdog(query, s, lensTitles)],
           ['searchapi', (s) => this.lensSearchApi(query, s, lensTitles)],
-        ], query.timeoutMs, sources),
+        ], Math.max(query.timeoutMs, LENS_TIMEOUT_MS), sources),
       );
+    } else if (query.needsVisualSearch) {
+      // Diagnostics: visual search was wanted but not run (e.g. no signed image URL).
+      sources.push({ name: 'lens', ok: false, count: 0, ms: 0, error: query.imageUrl ? 'parts override' : 'no image url' });
     }
     if (parts.includes('retail')) jobs.push(run('serper', (s) => this.serperShopping(query, s)));
     if (parts.includes('active')) {

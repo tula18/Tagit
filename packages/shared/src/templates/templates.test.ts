@@ -11,6 +11,7 @@ import {
   buildQuestions,
   driverToQuestion,
   isConsole,
+  isHeadphones,
   matchOcrHint,
   resolveAnswers,
 } from './questions.ts';
@@ -222,5 +223,18 @@ describe('gaming: consoles vs gear', () => {
     const ps5 = buildQuestions('gaming', null, null, 'gaming|sony|playstation 5 slim|disc');
     assert.equal(ps5.questions[2].id, 'controllers');
     assert.equal(buildQuestions('gaming', null, null).questions[2].id, 'controllers');
+  });
+});
+
+describe('audio: headphones vs home audio', () => {
+  it('amps / speakers get function, cosmetic, included; headphones keep ear-pad questions', () => {
+    assert.equal(isHeadphones('audio|apple|airpods pro|2nd generation'), true);
+    assert.equal(isHeadphones('audio|sony|wh-1000xm5|'), true);
+    assert.equal(isHeadphones('audio|jolida|jd 102b|tube amplifier'), false);
+    assert.equal(isHeadphones('audio|jbl|flip 6|'), false);
+    const amp = buildQuestions('audio', null, null, 'audio|jolida|jd 102b|tube amplifier');
+    assert.deepEqual(amp.questions.map((q) => q.id), ['function', 'cosmetic', 'included']);
+    assert.ok(!JSON.stringify(amp.questions).includes('Ear pads'));
+    assert.equal(buildQuestions('audio', null, null, 'audio|sony|wh-1000xm5|').questions[1].id, 'pads_body');
   });
 });

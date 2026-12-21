@@ -32,6 +32,8 @@ export interface StoredComps {
   cache: string;
   comps: Comp[];
   lensTitles: string[];
+  /** Diagnostics: whether visual search (Lens) was requested. */
+  visual?: boolean;
   /** Per-vendor outcome of this fetch (ok / count / ms); empty on a cache hit. For debugging only. */
   sources?: { name: string; ok: boolean; count: number; ms: number; error?: string }[];
 }

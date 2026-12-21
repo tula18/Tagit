@@ -491,3 +491,42 @@ Deno.test('staging tester pass: no quota, no hourly limit, full tier, never char
   const r2 = await identify(plain);
   assertEquals([r2.status, r2.body.error.code], [429, 'RATE_LIMITED']);
 });
+
+Deno.test('Lens consensus corrects a misread brand: comps re-fetched for it, result relabelled, same questions', async () => {
+  const t = setup();
+  const original = t.comps.fetchComps.bind(t.comps);
+  const queries: string[] = [];
+  t.comps.fetchComps = async (q) => {
+    queries.push(q.searchQueries.en[0] ?? '');
+    const r = await original(q);
+    return q.needsVisualSearch ? { ...r, lensTitles: ['Acme PS5 Slim console', 'Acme PS5 Slim | shop', 'acme ps5 slim used', 'Acme PS5 Slim white'] } : r;
+  };
+  const r = await identify(t, { scenario: 'low_confidence' });
+  await t.settle();
+  const q = r.body.questions.questions;
+  const v = await valuate(t, r.scanId, q.map((x: J) => x.options[0].id), 'low_confidence');
+  assertEquals(v.status, 200);
+  assert(queries.includes('Acme PS5'), `re-queried with the Lens name: ${queries.join(' / ')}`);
+  assert(JSON.stringify(v.body).includes('Acme'), 'result shows the corrected name');
+  const row = await t.store.getScan(r.scanId, UID);
+  assertEquals(row!.stage_a!.canonical_key, 'gaming|acme|ps5|');
+  assertEquals(row!.comps!.key, 'gaming|acme|ps5|');
+});
+
+Deno.test('"Not right?" name → comps searched with the typed name, not the misread search words', async () => {
+  const t = setup();
+  const queries: string[] = [];
+  const original = t.comps.fetchComps.bind(t.comps);
+  t.comps.fetchComps = (q) => (queries.push(q.searchQueries.en[0] ?? ''), original(q));
+  const r = await identify(t, { scenario: 'low_confidence' });
+  await t.settle();
+  const q = r.body.questions.questions;
+  const v = await t.valuate(req('scan-valuate', { scan_id: r.scanId, answers: q.map((x: J) => x.options[0].id), confirm_label: 'Sony PlayStation 5 Pro' }, 'low_confidence'));
+  assertEquals(v.status, 200);
+  assertEquals(queries.at(-1), 'Sony PlayStation 5 Pro');
+  const body = (await v.json()) as J;
+  assertEquals(body.item.title.en, 'Sony PlayStation 5 Pro', 'result shows the typed name');
+  assertEquals((await t.store.getScan(r.scanId, UID))!.stage_a!.model, 'PlayStation 5 Pro', 'saved for My Stuff');
+  const row = await t.store.getScan(r.scanId, UID);
+  assertEquals(row!.comps!.key, 'gaming|sony|playstation 5 pro|');
+});

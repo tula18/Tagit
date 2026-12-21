@@ -64,7 +64,8 @@ function functions() {
   for (const name of names) {
     const noJwt = ['revenuecat-webhook', 'admob-ssv', 'storage-gc'].includes(name);
     console.log(`→ deploy ${name}${noJwt ? ' (no JWT: signature / cron-secret checked)' : ''}`);
-    sb(['functions', 'deploy', name, '--project-ref', ref, ...(noJwt ? ['--no-verify-jwt'] : []), '--yes']);
+    // Explicit import map: the CLI stopped picking up supabase/functions/deno.json on its own (Dec 2026).
+    sb(['functions', 'deploy', name, '--project-ref', ref, '--import-map', 'supabase/functions/deno.json', ...(noJwt ? ['--no-verify-jwt'] : []), '--yes']);
   }
 }
 

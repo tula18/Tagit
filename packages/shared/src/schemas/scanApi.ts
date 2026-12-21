@@ -95,6 +95,8 @@ export interface CompPreview {
 
 export interface ScanValuateResponse {
   scanId: string;
+  /** Identity the price is for: differs from identify's when the user typed a name or Lens corrected it. */
+  item?: IdentifiedItem;
   valuation: Valuation;
   region: Region;
   defaultTier: TierKey;

@@ -234,7 +234,33 @@ const GAMING_GEAR_INCLUDED = q('included', L("What's included", 'מה כלול')
   m('main', 'Main unit only', 'היחידה הראשית בלבד', 0.65),
 ]);
 
+/**
+ * Audio covers headphones and home audio (amps, speakers, turntables, receivers). The ear-pad / single-bud
+ * questions only fit headphones, so other audio gear gets function / cosmetic / included (ASSUMPTIONS.md).
+ */
+const HEADPHONE_RE = /head ?phone|ear ?bud|earphone|airpods|\bbuds?\b|headset|in-ear|over-ear|on-ear|\biem\b|\bwh-|\bwf-|\bqc ?\d|quietcomfort|beats (solo|studio|fit|flex)|powerbeats/i;
+
+export function isHeadphones(canonicalKey: string): boolean {
+  const [, brand = '', model = '', variant = ''] = canonicalKey.toLowerCase().split('|');
+  return HEADPHONE_RE.test(`${brand} ${model} ${variant}`);
+}
+
+const AUDIO_GEAR: [Question, Question, Question] = [
+  q('function', L('Works fully?', 'עובד באופן מלא?'), WORKS('Hum / noise / minor issue', 'זמזום / רעש / תקלה קלה', 0.75, 0.3)),
+  q('cosmetic', L('Cosmetic wear', 'מצב חיצוני'), [
+    m('likenew', 'Like New', 'כמו חדש', 1.08),
+    m('light', 'Light wear', 'בלאי קל', 1.0),
+    m('heavy', 'Heavy wear', 'בלאי כבד', 0.85),
+  ]),
+  q('included', L("What's included", 'מה כלול'), [
+    m('box', 'Box + remote / manual', 'קופסה + שלט / חוברת', 1.05),
+    m('unit', 'Unit only', 'היחידה בלבד', 1.0),
+    m('missing', 'Missing parts (tubes, cables)', 'חסרים חלקים (מנורות, כבלים)', 0.8),
+  ]),
+];
+
 function templateFor(category: Category, canonicalKey: string | null): [Question, Question, Question] {
+  if (category === 'audio' && canonicalKey && !isHeadphones(canonicalKey)) return AUDIO_GEAR;
   const [t1, t2, t3] = CATEGORY_TEMPLATES[category];
   if (category === 'gaming' && canonicalKey && !isConsole(canonicalKey)) {
     return [t1, q('condition', L('Condition', 'מצב'), WORKS('Minor issue', 'תקלה קלה', 0.8, 0.32)), GAMING_GEAR_INCLUDED];

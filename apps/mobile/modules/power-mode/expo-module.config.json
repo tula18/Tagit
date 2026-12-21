@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["TagitPowerModeModule"]
+  },
+  "android": {
+    "modules": ["app.tagit.powermode.TagitPowerModeModule"]
+  }
+}

@@ -10,6 +10,7 @@
  */
 import { badgeEligibility } from '@tagit/shared/pricing/badgeEligible.ts';
 import { computeValuation } from '@tagit/shared/pricing/computeValuation.ts';
+import { LENS_CORRECTION_MAX_CONF, lensConsensus } from '@tagit/shared/pricing/lensConsensus.ts';
 import type { Category } from '@tagit/shared/pricing/types.ts';
 import {
   type IdentifiedItem,
@@ -161,26 +162,51 @@ async function prefetchComps(
   devScenario: string | undefined,
 ): Promise<StoredComps> {
   const needsVisual = a.id_confidence < ESCALATION_THRESHOLD && !gtin;
-  const r = await orchestrateComps({
+  const run = async (id: StageA, visual: boolean) => await orchestrateComps({
     adapter: providers.comps,
     store: deps.store,
     category: a.category,
-    title: a.brand || a.model ? identifiedItem(a).title.en : null,
+    title: id.brand || id.model ? identifiedItem(id).title.en : null,
     nowMs: (deps.now ?? Date.now)(),
     query: {
-      canonicalKey: a.canonical_key,
-      searchQueries: a.search_queries,
+      canonicalKey: id.canonical_key,
+      searchQueries: id.search_queries,
       gtin,
       region: scan.region,
       tier: scan.tier,
-      needsVisualSearch: needsVisual,
-      imageUrl: needsVisual ? await providers.storage.signedGetUrl(scan.frontKey, 120) : null,
+      needsVisualSearch: visual,
+      imageUrl: visual ? await providers.storage.signedGetUrl(scan.frontKey, 300) : null,
       timeoutMs: COMPS_TIMEOUT_MS,
       devScenario,
     },
   });
+  let r = await run(a, needsVisual);
   if (r.revalidate) deps.background(r.revalidate);
-  const stored: StoredComps = { key: a.canonical_key, tier: scan.tier, cache: r.cache, comps: r.comps, lensTitles: r.lensTitles, sources: r.sources };
+  let final = a;
+  const fix = needsVisual && a.id_confidence < LENS_CORRECTION_MAX_CONF ? lensConsensus(r.lensTitles, a.brand) : null;
+  if (fix) {
+    const corrected: StageA = {
+      ...a,
+      brand: fix.brand,
+      model: fix.model,
+      variant: null,
+      canonical_key: buildCanonicalKey(a.category, fix.brand, fix.model, null),
+      search_queries: { en: [fix.query], he: [fix.query] },
+    };
+    // Only when the answer sheet stays the same (answers were given against the original questions).
+    const ids = (x: StageA) => questionsFor(x, null).questions.map((q) => q.id).join();
+    if (ids(corrected) === ids(a)) {
+      const r2 = await run(corrected, false);
+      if (r2.comps.some((c) => c.kind === 'active_used' || c.kind === 'sold')) {
+        if (r2.revalidate) deps.background(r2.revalidate);
+        final = corrected;
+        r = { ...r2, lensTitles: r.lensTitles, sources: [...r.sources, ...r2.sources] };
+        await deps.store.updateScan(scan.id, { stage_a: corrected });
+        providers.telemetry.event('lens_identity_fix', {});
+      }
+    }
+  }
+  const stored: StoredComps = { key: final.canonical_key, tier: scan.tier, cache: r.cache, comps: r.comps, lensTitles: r.lensTitles, sources: r.sources, visual: needsVisual };
   await deps.store.updateScan(scan.id, { comps: stored });
   providers.telemetry.event('comps_ready', { cache: r.cache, n: r.comps.length, sources: r.sources.map((s) => `${s.name}:${s.ok ? s.count : 'x'}`).join(',') });
   return stored;
@@ -365,6 +391,7 @@ async function compsFor(deps: ScanDeps, providers: ServerProviders, scan: ScanRo
       await sleep(300);
       const fresh = await deps.store.getScan(scan.id, scan.user_id);
       if (usable(fresh?.comps ?? null)) return fresh!.comps!;
+      if (fresh?.comps && fresh.stage_a && fresh.comps.key === fresh.stage_a.canonical_key && fresh.comps.key !== scan.stage_a?.canonical_key) return fresh.comps; // Lens fix
     }
   }
   return await prefetchComps(deps, providers, { id: scan.id, region: scan.region, tier, frontKey: scan.photo_paths[0]! }, a, scan.context?.barcode_gtin ?? null, devScenario);
@@ -386,8 +413,19 @@ export function createScanValuateHandler(deps: ScanDeps) {
     let a = scan.stage_a;
     if (confirm) {
       // "Which model is it?" — the user picked the identity; comps follow it, no extra charge.
-      const model = confirm.trim();
-      a = { ...a, model, variant: null, id_confidence: Math.max(a.id_confidence, ESCALATION_THRESHOLD), canonical_key: buildCanonicalKey(a.category, a.brand, model, null) };
+      const label = confirm.trim();
+      const brand = a.brand && label.toLowerCase().includes(a.brand.toLowerCase()) ? a.brand : null;
+      const at = brand ? label.toLowerCase().indexOf(brand.toLowerCase()) : -1;
+      const model = at >= 0 ? (label.slice(0, at) + label.slice(at + brand!.length)).trim() || label : label;
+      a = {
+        ...a,
+        brand,
+        model,
+        variant: null,
+        id_confidence: Math.max(a.id_confidence, ESCALATION_THRESHOLD),
+        canonical_key: buildCanonicalKey(a.category, brand, model, null),
+        search_queries: { en: [label], he: [label] }, // comps must follow the typed name, not the misread one
+      };
     }
 
     const qs = questionsFor(a, scan.context);
@@ -402,7 +440,12 @@ export function createScanValuateHandler(deps: ScanDeps) {
     const tier = scan.counted ? scan.scan_tier : who.tester ? 'full' : (await deps.store.quotaPick(who.user.id, who.deviceKey ?? scan.device_key, false, who.allowUntrusted))?.tier;
     if (!tier) return fail(402, 'QUOTA_EXHAUSTED', 'no scans left');
 
-    const comps = await compsFor(deps, providers, scan, a, tier, who.devScenario);
+    let comps = await compsFor(deps, providers, scan, a, tier, who.devScenario);
+    if (!confirm && comps.key !== a.canonical_key) {
+      const latest = await deps.store.getScan(scan.id, who.user.id);
+      if (latest?.stage_a?.canonical_key === comps.key) a = latest.stage_a; // identity corrected by Lens (same questions)
+      else comps = await prefetchComps(deps, providers, { id: scan.id, region: scan.region, tier, frontKey: scan.photo_paths[0]! }, a, scan.context?.barcode_gtin ?? null, who.devScenario);
+    }
     const nowMs = (deps.now ?? Date.now)();
     const soldLast30d = comps.comps.filter((c) => c.kind === 'tagit_sold' && nowMs - Date.parse(c.observedAt) <= 30 * 86_400_000).length;
     const valuation = computeValuation({
@@ -448,6 +491,8 @@ export function createScanValuateHandler(deps: ScanDeps) {
       marketBlocked: !a.photos_match_same_item,
       canonicalKey: a.canonical_key,
     };
+    // The identity the price was computed for (typed "Which model is it?" name or Lens fix) is the scan's identity from now on.
+    if (a !== scan.stage_a) await deps.store.updateScan(scanId, { stage_a: a });
     let charge;
     try {
       charge = await deps.store.finalize({
@@ -470,6 +515,7 @@ export function createScanValuateHandler(deps: ScanDeps) {
 
     const res: ScanValuateResponse = {
       scanId,
+      item: identifiedItem(a),
       valuation,
       region: scan.region,
       defaultTier: 'fairPrice',

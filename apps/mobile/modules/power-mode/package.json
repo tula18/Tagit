@@ -1,0 +1,7 @@
+{
+  "name": "tagit-power-mode",
+  "version": "0.1.0",
+  "private": true,
+  "main": "index.ts",
+  "description": "Local Expo module: battery saver state (Android PowerManager.isPowerSaveMode, iOS Low Power Mode) with change events."
+}

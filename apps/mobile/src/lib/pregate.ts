@@ -63,3 +63,57 @@ export async function encodeForUpload(uri: string, width: number, height: number
   const out = await ref.saveAsync({ format: SaveFormat.WEBP, compress: UPLOAD_QUALITY });
   return { uri: out.uri, width: out.width, height: out.height };
 }
+
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Where the whole photo sits on screen when a preview of `view` shows it scaled to FILL (cover, centred): the parts
+ * outside `view` are off-screen. Same coordinate space as `view`.
+ */
+export function coverBox(img: { width: number; height: number }, view: Rect): Rect {
+  const scale = Math.max(view.width / img.width, view.height / img.height);
+  const width = img.width * scale;
+  const height = img.height * scale;
+  return { x: view.x + (view.width - width) / 2, y: view.y + (view.height - height) / 2, width, height };
+}
+
+/**
+ * Maps the on-screen corner-mark frame onto the captured photo. `box` is where the camera preview sits (same
+ * coordinate space as `frame`); the preview shows the whole photo, so it scales linearly. Clamped to the image,
+ * whole pixels; null when there is nothing sensible to crop.
+ */
+export function frameCrop(
+  photo: { width: number; height: number },
+  box: Rect,
+  frame: Rect,
+): { originX: number; originY: number; width: number; height: number } | null {
+  if (!(photo.width > 0 && photo.height > 0 && box.width > 0 && box.height > 0 && frame.width > 0 && frame.height > 0)) return null;
+  const sx = photo.width / box.width;
+  const sy = photo.height / box.height;
+  const x0 = Math.max(0, Math.round((frame.x - box.x) * sx));
+  const y0 = Math.max(0, Math.round((frame.y - box.y) * sy));
+  const x1 = Math.min(photo.width, Math.round((frame.x - box.x + frame.width) * sx));
+  const y1 = Math.min(photo.height, Math.round((frame.y - box.y + frame.height) * sy));
+  if (x1 - x0 < 64 || y1 - y0 < 64) return null;
+  if (x0 === 0 && y0 === 0 && x1 === photo.width && y1 === photo.height) return null;
+  return { originX: x0, originY: y0, width: x1 - x0, height: y1 - y0 };
+}
+
+/**
+ * Crops a capture to the corner-mark frame (high-quality JPEG, so pre-gates and the WebP upload see the framed shot).
+ * Sizes come from the decoded, upright image: takePictureAsync can report pre-rotation (sideways) dimensions.
+ */
+export async function cropToFrame(uri: string, view: Rect, frame: Rect): Promise<{ uri: string; width: number; height: number } | null> {
+  const upright = await ImageManipulator.manipulate(uri).renderAsync();
+  const img = { width: upright.width, height: upright.height };
+  const crop = frameCrop(img, coverBox(img, view), frame);
+  if (!crop) return null;
+  const ref = await ImageManipulator.manipulate(uri).crop(crop).renderAsync();
+  const out = await ref.saveAsync({ format: SaveFormat.JPEG, compress: 0.95 });
+  return { uri: out.uri, width: out.width, height: out.height };
+}

@@ -60,7 +60,7 @@ export default function ResultScreen() {
   }, []);
 
   const v = s.valuate;
-  const item = s.identify?.item;
+  const item = s.valuate?.item ?? s.identify?.item;
   if (!v || !item) {
     return (
       <View style={[styles.root, { paddingTop: insets.top + spacing[6], alignItems: 'center' }]}>

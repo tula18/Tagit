@@ -4,16 +4,19 @@
  * retake/remove, flash, gallery, Get Price. Each photo is pre-gated + uploaded the moment it is taken;
  * Get Price → /scan-identify → Condition Sheet → /scan-valuate → Result.
  */
+import { BlurTargetView, BlurView } from 'expo-blur';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, Alert, Image, Linking, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Linking, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/AppText';
+import { useCameraBlur } from '@/lib/cameraPrefs';
+import { cropToFrame, type Rect } from '@/lib/pregate';
 import { BarcodeIcon, CheckIcon, ChevronIcon, FlashIcon, GearIcon, ImageIcon, InfinityIcon } from '@/components/icons';
 import { Button } from '@/components/ui/Button';
 import { Sheet } from '@/components/ui/Sheet';
@@ -61,6 +64,13 @@ const PREGATE_COPY = {
   TOO_BRIGHT: 'scan.tooBright',
 } as const;
 
+/** Photo box: full sheet width at the photo's aspect, shrunk to fit `maxH` (keeps the shape, so no bars). */
+function previewSize(width: number, aspect: number, maxH: number): { width: number; height: number } {
+  if (!(width > 0) || !(aspect > 0)) return { width: 0, height: 0 };
+  const h = Math.min(width / aspect, maxH);
+  return { width: h * aspect, height: h };
+}
+
 function Corner({ style, on }: { style: object; on: boolean }) {
   return <View style={[styles.corner, style, on && { borderColor: colors.accent.emerald }]} />;
 }
@@ -77,6 +87,12 @@ export default function ScanScreen() {
   const { t } = useTranslation();
   const { language, isRTL } = useLocale();
   const insets = useSafeAreaInsets();
+  const window = useWindowDimensions();
+  const frameRect = useRef<Rect | null>(null); // corner-mark frame, stage coordinates
+  const stageRect = useRef<Rect | null>(null); // clear area between the panels, root coordinates
+  const rootRect = useRef<Rect | null>(null); // camera preview = the whole screen
+  const blurTarget = useRef<ComponentRef<typeof View>>(null);
+  const blurOn = useCameraBlur(); // Settings → Camera blur (and only on builds that include expo-blur)
   const [permission, requestPermission] = useCameraPermissions();
   const camera = useRef<CameraView>(null);
   const session = useScanSession();
@@ -86,6 +102,8 @@ export default function ScanScreen() {
   const [phase, setPhase] = useState<'capture' | 'identifying' | 'questions' | 'valuating'>('capture');
   const [answers, setAnswers] = useState<(string | null)[]>([null, null, null]);
   const [preview, setPreview] = useState<Slot | null>(null);
+  const [pvWidth, setPvWidth] = useState(0);
+  const [pvAspect, setPvAspect] = useState(3 / 4);
   const [busyShot, setBusyShot] = useState(false);
   // Market States B/C: Price Check lives here as [Camera | Price Check] (State A has its own tab).
   const marketMode = useMarketMode();
@@ -159,12 +177,19 @@ export default function ScanScreen() {
         exif: true,
         skipProcessing: false,
       });
+      // Keep only what is inside the four corner marks (the preview box shows the whole sensor frame).
+      const root = rootRect.current;
+      const st = stageRect.current;
+      const f = frameRect.current;
+      const view = root && { x: 0, y: 0, width: root.width, height: root.height };
+      const frame = st && f && { x: st.x + f.x, y: st.y + f.y, width: f.width, height: f.height };
+      const framed = pic && view && frame ? await cropToFrame(pic.uri, view, frame).catch(() => null) : null;
       if (pic)
         accept(slot, {
-          uri: pic.uri,
-          width: pic.width,
-          height: pic.height,
-          exif: pic.exif ?? null,
+          uri: framed?.uri ?? pic.uri,
+          width: framed?.width ?? pic.width,
+          height: framed?.height ?? pic.height,
+          exif: pic.exif ?? null, // EXIF of the original capture (provenance)
           source: 'camera',
           capturedAtMs,
         });
@@ -322,11 +347,27 @@ export default function ScanScreen() {
   const accuracy = [t('scan.accuracy.none'), t('scan.accuracy.one'), t('scan.accuracy.two'), t('scan.accuracy.three')][count];
   const thumb = session.photos.front?.uri ?? null;
 
+  // Camera fills the whole screen; the top and bottom panels blur it (one continuous image), the middle stays clear.
+  // Blur off (Settings) → solid dark panels.
+  const panelBlur = blurOn ? (
+    <BlurView
+      blurTarget={blurTarget}
+      blurMethod="dimezisBlurViewSdk31Plus"
+      intensity={100}
+      blurReductionFactor={0.8}
+      tint="dark"
+      style={StyleSheet.absoluteFill}
+    />
+  ) : (
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.bg.canvas }]} />
+  );
   return (
-    <View style={styles.root}>
-      {focused ? <CameraView ref={camera} style={StyleSheet.absoluteFill} facing="back" enableTorch={flash} animateShutter={false} /> : null}
-
+    <View style={styles.root} onLayout={(e) => (rootRect.current = e.nativeEvent.layout)}>
+      <BlurTargetView ref={blurTarget} style={StyleSheet.absoluteFill}>
+        {focused ? <CameraView ref={camera} style={StyleSheet.absoluteFill} facing="back" enableTorch={flash} animateShutter={false} /> : null}
+      </BlurTargetView>
       <View style={[styles.hud, { paddingTop: insets.top + spacing[2] }]}>
+        {panelBlur}
         <View style={styles.hudL}>
           <Pressable
             accessibilityRole="button"
@@ -357,38 +398,39 @@ export default function ScanScreen() {
         </Pressable>
       </View>
 
-      <View style={styles.coachWrap}>
-        {showModeToggle ? <ScanModeToggle value="camera" onChange={setScanView} /> : null}
-        <View style={[styles.coachPill, finished && { borderColor: colors.border.emeraldSelected }]}>
-          <AppText variant="bodySm">{notice ?? coach}</AppText>
-        </View>
-        <View style={styles.accPill}>
-          <View style={styles.bars}>
-            {[6, 9, 12].map((h, i) => (
-              <View key={h} style={[styles.bar, { height: h }, i < count && { backgroundColor: colors.accent.emerald }]} />
-            ))}
+      <View style={styles.stage} onLayout={(e) => (stageRect.current = e.nativeEvent.layout)}>
+        <View style={styles.coachWrap}>
+          {showModeToggle ? <ScanModeToggle value="camera" onChange={setScanView} /> : null}
+          <View style={[styles.coachPill, finished && { borderColor: colors.border.emeraldSelected }]}>
+            <AppText variant="bodySm">{notice ?? coach}</AppText>
           </View>
-          <AppText variant="bodySm" style={{ color: colors.text.secondary, fontSize: 12 }}>
-            {accuracy}
-          </AppText>
-        </View>
-      </View>
-
-      <View style={styles.reticle} pointerEvents="none">
-        <Corner on={count > 0} style={styles.cornerTopStart} />
-        <Corner on={count > 0} style={styles.cornerTopEnd} />
-        <Corner on={count > 0} style={styles.cornerBottomStart} />
-        <Corner on={count > 0} style={styles.cornerBottomEnd} />
-        {capture.current === 'label' ? (
-          <View style={styles.ocrBadge}>
-            <BarcodeIcon size={14} color={colors.text.onEmerald} />
-            <AppText variant="tagMicro" style={{ color: colors.text.onEmerald }}>
-              {t('scan.modelIdDetected')}
+          <View style={styles.accPill}>
+            <View style={styles.bars}>
+              {[6, 9, 12].map((h, i) => (
+                <View key={h} style={[styles.bar, { height: h }, i < count && { backgroundColor: colors.accent.emerald }]} />
+              ))}
+            </View>
+            <AppText variant="bodySm" style={{ color: colors.text.secondary, fontSize: 12 }}>
+              {accuracy}
             </AppText>
           </View>
-        ) : null}
-      </View>
+        </View>
 
+        <View style={styles.reticle} pointerEvents="none" onLayout={(e) => (frameRect.current = e.nativeEvent.layout)}>
+          <Corner on={count > 0} style={styles.cornerTopStart} />
+          <Corner on={count > 0} style={styles.cornerTopEnd} />
+          <Corner on={count > 0} style={styles.cornerBottomStart} />
+          <Corner on={count > 0} style={styles.cornerBottomEnd} />
+          {capture.current === 'label' ? (
+            <View style={styles.ocrBadge}>
+              <BarcodeIcon size={14} color={colors.text.onEmerald} />
+              <AppText variant="tagMicro" style={{ color: colors.text.onEmerald }}>
+                {t('scan.modelIdDetected')}
+              </AppText>
+            </View>
+          ) : null}
+        </View>
+      </View>
       <View
         style={[
           styles.bottom,
@@ -397,6 +439,7 @@ export default function ScanScreen() {
           },
         ]}
       >
+        {panelBlur}
         <View style={styles.chips}>
           {SLOTS.map((s, i) => {
             const st = capture.slots[s];
@@ -521,7 +564,17 @@ export default function ScanScreen() {
                 angle: t(`scan.angles.${preview}`),
               })}
             </AppText>
-            {session.photos[preview] ? <Image source={{ uri: session.photos[preview]!.uri }} style={styles.previewImg} resizeMode="cover" /> : null}
+            {session.photos[preview] ? (
+              // Box takes the photo's own shape (measured on load), capped at ~half the screen height: no bars.
+              <View onLayout={(e) => setPvWidth(e.nativeEvent.layout.width)} style={styles.previewWrap}>
+                <Image
+                  source={{ uri: session.photos[preview]!.uri }}
+                  onLoad={(e) => setPvAspect(e.nativeEvent.source.width / e.nativeEvent.source.height)}
+                  style={[styles.previewImg, previewSize(pvWidth, pvAspect, window.height * 0.5)]}
+                  resizeMode="cover"
+                />
+              </View>
+            ) : null}
             <View style={styles.row}>
               <View style={{ flex: 1 }}>
                 <Button
@@ -563,7 +616,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: spacing[4],
     paddingBottom: spacing[3],
-    backgroundColor: colors.bg.cameraScrim,
+    overflow: 'hidden',
   },
   hudL: { flexDirection: 'row', gap: spacing[2] },
   hbtn: {
@@ -608,6 +661,7 @@ const styles = StyleSheet.create({
   },
   bars: { flexDirection: 'row', alignItems: 'flex-end', gap: 2 },
   bar: { width: 3, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.25)' },
+  stage: { flex: 1, overflow: 'hidden' },
   reticle: {
     flex: 1,
     marginHorizontal: spacing[7],
@@ -646,7 +700,7 @@ const styles = StyleSheet.create({
     height: 22,
   },
   bottom: {
-    backgroundColor: colors.bg.cameraScrim,
+    overflow: 'hidden',
     paddingTop: spacing[3],
     paddingHorizontal: spacing[4],
     gap: spacing[3],
@@ -738,9 +792,8 @@ const styles = StyleSheet.create({
     borderRadius: extraRadii.frame,
     marginBottom: spacing[4],
   },
+  previewWrap: { alignItems: 'center' },
   previewImg: {
-    width: '100%',
-    aspectRatio: 1,
     borderRadius: extraRadii.frame,
     backgroundColor: colors.bg.frame,
   },
