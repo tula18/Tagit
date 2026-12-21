@@ -3,7 +3,7 @@
  *  - 64×64 Laplacian blur (< 60 → BLURRY), luminance (< 35 or > 60% dark → TOO_DARK, > 235 → TOO_BRIGHT)
  *  - 9×8 dHash (signed 64-bit, sent as a decimal string)
  *  - EXIF provenance sidecar (built from the capture's EXIF before the WebP re-encode strips it)
- *  - Resize ≤ 1024px WebP q=0.7 for upload (the re-encode strips EXIF)
+ *  - Resize ≤ 1600px WebP q=0.8 for upload (the re-encode strips EXIF); lower quality steps if over the 600 KB cap
  * The math lives in @tagit/shared/image (pure, unit-tested); this file only does native decode/resize.
  */
 import { analyzeGray, rgbaToGray } from '@tagit/shared/image';
@@ -11,8 +11,11 @@ import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import UPNG from 'upng-js';
 
 export const ANALYSIS_SIZE = 64;
-export const UPLOAD_MAX_EDGE = 1024;
-export const UPLOAD_QUALITY = 0.7;
+// Owner decision 2026-12-21: 1600px (was the spec's 1024) so small label text stays readable to the vision model.
+export const UPLOAD_MAX_EDGE = 1600;
+export const UPLOAD_QUALITY = 0.8;
+/** Tried in order when a detailed photo comes out over MAX_UPLOAD_BYTES. */
+export const UPLOAD_QUALITY_STEPS = [UPLOAD_QUALITY, 0.65, 0.5, 0.35];
 /** Server hard limit (spec §6.2): 600 KB. */
 export const MAX_UPLOAD_BYTES = 614_400;
 
@@ -49,18 +52,23 @@ export async function analyzePhoto(uri: string): Promise<PregateResult> {
   return { verdict: r.verdict, laplacianVar: r.laplacianVar, luma: r.luma, darkShare: r.darkShare, dhash: r.dhash.toString() };
 }
 
-/** Longest edge ≤ 1024px, WebP q=0.7, EXIF stripped by the re-encode. */
+/** Longest edge ≤ UPLOAD_MAX_EDGE, never upscales. */
 export function uploadResize(width: number, height: number): { width: number } | { height: number } | null {
   if (Math.max(width, height) <= UPLOAD_MAX_EDGE) return null;
   return width >= height ? { width: UPLOAD_MAX_EDGE } : { height: UPLOAD_MAX_EDGE };
 }
 
-export async function encodeForUpload(uri: string, width: number, height: number): Promise<{ uri: string; width: number; height: number }> {
+export async function encodeForUpload(
+  uri: string,
+  width: number,
+  height: number,
+  quality = UPLOAD_QUALITY,
+): Promise<{ uri: string; width: number; height: number }> {
   const ctx = ImageManipulator.manipulate(uri);
   const size = uploadResize(width, height);
   if (size) ctx.resize(size);
   const ref = await ctx.renderAsync();
-  const out = await ref.saveAsync({ format: SaveFormat.WEBP, compress: UPLOAD_QUALITY });
+  const out = await ref.saveAsync({ format: SaveFormat.WEBP, compress: quality });
   return { uri: out.uri, width: out.width, height: out.height };
 }
 

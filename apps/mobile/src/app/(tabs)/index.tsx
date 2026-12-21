@@ -98,6 +98,8 @@ export default function ScanScreen() {
   const session = useScanSession();
   const [capture, setCapture] = useState<CaptureState>(initialCapture);
   const [flash, setFlash] = useState(false);
+  const [focusPoint, setFocusPoint] = useState<[number, number, number] | null>(null);
+  const [focusRing, setFocusRing] = useState<{ x: number; y: number; id: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [phase, setPhase] = useState<'capture' | 'identifying' | 'questions' | 'valuating'>('capture');
   const [answers, setAnswers] = useState<(string | null)[]>([null, null, null]);
@@ -349,6 +351,16 @@ export default function ScanScreen() {
 
   // Camera fills the whole screen; the top and bottom panels blur it (one continuous image), the middle stays clear.
   // Blur off (Settings) → solid dark panels.
+  // Tap-to-focus (Android: focus + exposure at the tap, back to continuous focus after 4 s; iOS focuses continuously).
+  const onStageTap = (pageX: number, pageY: number) => {
+    const x = pageX / window.width;
+    const y = pageY / window.height;
+    if (x < 0 || x > 1 || y < 0 || y > 1) return;
+    const id = Date.now();
+    setFocusPoint([x, y, id]);
+    setFocusRing({ x: pageX, y: pageY, id });
+    setTimeout(() => setFocusRing((c) => (c?.id === id ? null : c)), 900);
+  };
   const panelBlur = blurOn ? (
     <BlurView
       blurTarget={blurTarget}
@@ -364,8 +376,20 @@ export default function ScanScreen() {
   return (
     <View style={styles.root} onLayout={(e) => (rootRect.current = e.nativeEvent.layout)}>
       <BlurTargetView ref={blurTarget} style={StyleSheet.absoluteFill}>
-        {focused ? <CameraView ref={camera} style={StyleSheet.absoluteFill} facing="back" enableTorch={flash} animateShutter={false} /> : null}
+        {focused ? (
+          <CameraView
+            ref={camera}
+            style={StyleSheet.absoluteFill}
+            facing="back"
+            enableTorch={flash}
+            animateShutter={false}
+            {...({ tagitFocusPoint: focusPoint ?? undefined } as object)}
+          />
+        ) : null}
       </BlurTargetView>
+      {focusRing ? (
+        <View pointerEvents="none" style={[styles.focusRing, { start: (isRTL ? window.width - focusRing.x : focusRing.x) - 32, top: focusRing.y - 32 }]} />
+      ) : null}
       <View style={[styles.hud, { paddingTop: insets.top + spacing[2] }]}>
         {panelBlur}
         <View style={styles.hudL}>
@@ -398,7 +422,13 @@ export default function ScanScreen() {
         </Pressable>
       </View>
 
-      <View style={styles.stage} onLayout={(e) => (stageRect.current = e.nativeEvent.layout)}>
+      <View
+        style={styles.stage}
+        onLayout={(e) => {
+          stageRect.current = e.nativeEvent.layout;
+        }}
+        onTouchEnd={(e) => onStageTap(e.nativeEvent.pageX, e.nativeEvent.pageY)}
+      >
         <View style={styles.coachWrap}>
           {showModeToggle ? <ScanModeToggle value="camera" onChange={setScanView} /> : null}
           <View style={[styles.coachPill, finished && { borderColor: colors.border.emeraldSelected }]}>
@@ -662,6 +692,7 @@ const styles = StyleSheet.create({
   bars: { flexDirection: 'row', alignItems: 'flex-end', gap: 2 },
   bar: { width: 3, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.25)' },
   stage: { flex: 1, overflow: 'hidden' },
+  focusRing: { position: 'absolute', width: 64, height: 64, borderRadius: 12, borderWidth: 2, borderColor: colors.accent.emerald, zIndex: 5 },
   reticle: {
     flex: 1,
     marginHorizontal: spacing[7],

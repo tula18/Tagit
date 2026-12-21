@@ -58,17 +58,19 @@ describe('pregate (native glue)', () => {
     expect((await analyzePhoto('file:///c.jpg')).verdict).toBe('BLURRY');
   });
 
-  it('upload resize: longest edge 1024, never upscales', () => {
-    expect(uploadResize(4032, 3024)).toEqual({ width: 1024 });
-    expect(uploadResize(3024, 4032)).toEqual({ height: 1024 });
-    expect(uploadResize(1024, 800)).toBeNull();
+  it('upload resize: longest edge 1600, never upscales', () => {
+    expect(uploadResize(4032, 3024)).toEqual({ width: 1600 });
+    expect(uploadResize(3024, 4032)).toEqual({ height: 1600 });
+    expect(uploadResize(1600, 1200)).toBeNull();
   });
 
-  it('encodeForUpload writes WebP q=0.7 (resizing only when larger)', async () => {
-    mockSaveAsync.mockResolvedValue({ uri: 'file:///out.webp', width: 1024, height: 768 });
-    expect(await encodeForUpload('file:///big.jpg', 4032, 3024)).toEqual({ uri: 'file:///out.webp', width: 1024, height: 768 });
-    expect(mockSaveAsync).toHaveBeenCalledWith({ format: 'webp', compress: 0.7 });
-    expect(mockResize).toHaveBeenCalledWith({ width: 1024 });
+  it('encodeForUpload writes WebP q=0.8 by default (resizing only when larger)', async () => {
+    mockSaveAsync.mockResolvedValue({ uri: 'file:///out.webp', width: 1600, height: 1200 });
+    expect(await encodeForUpload('file:///big.jpg', 4032, 3024)).toEqual({ uri: 'file:///out.webp', width: 1600, height: 1200 });
+    expect(mockSaveAsync).toHaveBeenCalledWith({ format: 'webp', compress: 0.8 });
+    expect(mockResize).toHaveBeenCalledWith({ width: 1600 });
+    await encodeForUpload('file:///big.jpg', 4032, 3024, 0.5);
+    expect(mockSaveAsync).toHaveBeenLastCalledWith({ format: 'webp', compress: 0.5 });
     mockResize.mockReset();
     await encodeForUpload('file:///small.jpg', 800, 600);
     expect(mockResize).not.toHaveBeenCalled();

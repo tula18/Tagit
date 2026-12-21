@@ -10,7 +10,7 @@ import { getProviders } from '@/providers';
 
 import { callFunction } from './api';
 import { type LabelReadResult, readLabel } from './ocr';
-import { MAX_UPLOAD_BYTES, type PregateResult, analyzePhoto, encodeForUpload } from './pregate';
+import { MAX_UPLOAD_BYTES, type PregateResult, analyzePhoto, encodeForUpload, UPLOAD_QUALITY_STEPS } from './pregate';
 
 export type ScanSlot = 'front' | 'detail' | 'label';
 
@@ -38,14 +38,25 @@ export class PregateRejectedError extends Error {
 
 export const toHex = (buf: ArrayBuffer): string => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 
+/** WebP at the first quality step that fits the server's 600 KB cap (most photos fit at the first step). */
+async function encodeUnderCap(uri: string, width: number, height: number) {
+  let size = 0;
+  for (const quality of UPLOAD_QUALITY_STEPS) {
+    const webp = await encodeForUpload(uri, width, height, quality);
+    const bytes = await new File(webp.uri).bytes();
+    if (bytes.byteLength <= MAX_UPLOAD_BYTES) return { webp, bytes };
+    size = bytes.byteLength;
+  }
+  // The server would reject it anyway (600 KB cap), so fail before any request.
+  throw new Error(`UPLOAD_TOO_LARGE: ${size} bytes`);
+}
+
 /** Runs every on-device gate; throws PregateRejectedError so bad photos never cost an upload or API call. */
 export async function preparePhoto(slot: ScanSlot, uri: string, width: number, height: number): Promise<PreparedPhoto> {
   const pregate = await analyzePhoto(uri);
   if (pregate.verdict !== 'OK') throw new PregateRejectedError(pregate.verdict);
-  const [label, webp] = await Promise.all([slot === 'label' ? readLabel(uri) : Promise.resolve(null), encodeForUpload(uri, width, height)]);
-  const bytes = await new File(webp.uri).bytes();
-  // Not expected at 1024px / q0.7; the server would reject it anyway (600 KB cap), so fail before any request.
-  if (bytes.byteLength > MAX_UPLOAD_BYTES) throw new Error(`UPLOAD_TOO_LARGE: ${bytes.byteLength} bytes`);
+  const [label, encoded] = await Promise.all([slot === 'label' ? readLabel(uri) : Promise.resolve(null), encodeUnderCap(uri, width, height)]);
+  const { webp, bytes } = encoded;
   const sha256Hex = toHex(await digest(CryptoDigestAlgorithm.SHA256, bytes));
   return { slot, pregate, label, webpUri: webp.uri, contentLength: bytes.byteLength, sha256Hex };
 }
