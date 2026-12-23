@@ -27,7 +27,7 @@ import { buildQuestions, IncompleteAnswersError, type QuestionSet, resolveAnswer
 
 import { base64Encode, deviceKey as computeDeviceKey, sha256Hex } from '../crypto.ts';
 import { type AttestKeyStore, checkDeviceAssertion, DEVICE_HEADERS } from '../deviceAssertion.ts';
-import type { ServerEnv } from '../env.ts';
+import { newPriceOn, type ServerEnv } from '../env.ts';
 import { type AuthLookup, type AuthUser, postHandler } from '../fn.ts';
 import { isStagingTester } from '../stagingTester.ts';
 import { errorBody } from '../http.ts';
@@ -38,7 +38,7 @@ import { QuotaExhaustedError, type QuotaPick, type ScanContext, type ScanRow, ty
 import { ESCALATION_THRESHOLD, runRelook, runStageA, StageAFailedError } from './visionPipeline.ts';
 
 export const DEV_SCENARIO_HEADER = 'x-tagit-dev-scenario';
-export const COMPS_POLL_MS = 6000;
+export const COMPS_POLL_MS = 10_000; // vendors, a second search and the listing check
 export const COMPS_TIMEOUT_MS = 4000;
 
 export interface ScanDeps {
@@ -622,6 +622,7 @@ export function createScanValuateHandler(deps: ScanDeps) {
       currency: scan.currency,
       ilsPerUsd: await deps.store.fxIlsPerUsd(),
       nowMs,
+      useNewPrice: newPriceOn(env),
       soldLast30d,
     });
     // §9.2: label contradicts the visual model → discard label identity, confidence × 0.8.

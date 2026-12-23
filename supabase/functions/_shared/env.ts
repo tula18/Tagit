@@ -34,3 +34,6 @@ export function loadServerEnv(get: EnvLookup = denoEnv): ServerEnv {
   assertSecretsPresent('server', appEnv, get);
   return { appEnv, visionProvider, visionFallback, get };
 }
+
+/** NEW_PRICE_ESTIMATE=on: Israeli prices also use today's new price in Israel (docs/PRICING_ENGINE.md, E1). */
+export const newPriceOn = (env: ServerEnv): boolean => (env.get('NEW_PRICE_ESTIMATE') ?? '').trim().toLowerCase() === 'on';

@@ -531,12 +531,12 @@ Only the optional CompsAPI/Trawl row may show SKIPPED. The Phase 6B gate needs e
 ## Quick checklist
 
 **Phase 6A (no card)**
-- [ ] A1 Supabase `tagit-staging` + auth (anonymous, email, redirect `tagit://**`)
-- [ ] A2 Anthropic key + spend limit
-- [ ] A3 Serper · A4 eBay · A5 Scrapingdog/SearchAPI
-- [ ] A6 Google OAuth clients + Supabase Google provider
-- [ ] A7 Sentry · A8 PostHog · A9 EAS project ID
-- [ ] A10 `pnpm verify:staging` → zero FAIL
+- [x] A1 Supabase `tagit-staging` + auth (anonymous, email, redirect `tagit://**`)
+- [x] A2 Anthropic key · [ ] spend limit (owner to confirm in the Anthropic Console)
+- [x] A3 Serper · A4 eBay · A5 SearchAPI · [ ] Scrapingdog (refuses requests, see PROBLEMS.md)
+- [x] A6 Google OAuth clients + Supabase Google provider
+- [x] A7 Sentry · A8 PostHog · A9 EAS project ID
+- [x] A10 `pnpm verify:staging` → zero FAIL (2026-12-23: 13 LIVE, 6 SKIPPED, 0 FAIL)
 
 **Phase 6B (card / store)**
 - [ ] 1. Supabase project + keys + auth providers + redirect `tagit://**`

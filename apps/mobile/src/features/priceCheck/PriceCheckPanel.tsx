@@ -277,6 +277,15 @@ export function PriceCheckPanel({ testID = 'price-check' }: { testID?: string })
             {`${CONDITION_LABEL[condition][language === 'he' ? 'he' : 'en']} · ${t('priceCheck.fairRange', { range: formatMoneyRange(val.quickSale, val.topDollar, val.currency) })}`}
           </AppText>
 
+          {val.flags.limitedData ? (
+            <View style={styles.notice} testID="pc-limited">
+              <AlertIcon size={16} color={colors.semantic.amber} />
+              <AppText variant="bodySm" style={{ flex: 1 }}>
+                {t('result.limitedData')}
+              </AppText>
+            </View>
+          ) : null}
+
           <View style={styles.tierRow}>
             {TIERS.map((k) => (
               <View key={k} style={[styles.tierCol, k === 'fairPrice' && styles.tierOn]} testID={`pc-tier-${k}`}>
@@ -305,7 +314,12 @@ export function PriceCheckPanel({ testID = 'price-check' }: { testID?: string })
             </View>
             <View style={styles.micro}>
               <AppText variant="labelCaps">{t('priceCheck.basedOn')}</AppText>
-              <AppText variant="bodySm">{val.proof === 'sold' ? t('priceCheck.soldProof', { n: val.n }) : t('priceCheck.activeProof', { n: val.n })}</AppText>
+              {val.n > 0 ? <AppText variant="bodySm">{val.proof === 'sold' ? t('priceCheck.soldProof', { n: val.n }) : t('priceCheck.activeProof', { n: val.n })}</AppText> : null}
+              {val.newPrices ? (
+                <AppText variant="bodySm" testID="pc-new-prices">
+                  {t('priceCheck.newPrices', { n: val.newPrices })}
+                </AppText>
+              ) : null}
               {val.proof !== 'sold' && usage?.plan !== 'pro' ? (
                 <Pressable onPress={() => openPaywall('locked_comps')} hitSlop={6}>
                   <AppText variant="bodySm" style={{ color: colors.accent.emerald, fontSize: 12 }}>

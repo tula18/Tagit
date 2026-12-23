@@ -102,13 +102,15 @@ describe('computeValuation', () => {
     assert.equal(computeValuation(input({ stageA: stageA({ is_bundle: true }) })).flags.bundle, true);
   });
 
-  it('retail ceiling: top tier ≤ 0.92 × new retail p25', () => {
-    const comps = [...input().comps, { ...sold(1100), kind: 'new_retail' as const }];
+  it('retail ceiling: top tier ≤ 0.92 × new retail p25, from 3 shops up', () => {
+    const fresh = (price: number, n: number) => Array.from({ length: n }, (_, i) => ({ ...sold(price), kind: 'new_retail' as const, source: `shop ${i}` }));
+    const comps = [...input().comps, ...fresh(1100, 3)];
     const r = computeValuation(input({ comps }));
     assert.equal(r.flags.retailCapped, true);
     assert.ok(r.topDollar <= Math.round(1100 * 0.92 / 50) * 50 + 50);
-    const loose = computeValuation(input({ comps: [...input().comps, { ...sold(5000), kind: 'new_retail' as const }] }));
+    const loose = computeValuation(input({ comps: [...input().comps, ...fresh(5000, 3)] }));
     assert.equal(loose.flags.retailCapped, false);
+    assert.equal(computeValuation(input({ comps: [...input().comps, ...fresh(1100, 2)] })).flags.retailCapped, false);
   });
 
   it('imported USD comps get the Israel market factor; Tagit sales do not; USD output rounds to $5', () => {

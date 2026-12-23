@@ -5,13 +5,15 @@
 import type { ServerEnv } from '../../env.ts';
 import type { VisionProviderName } from '@tagit/shared/env.ts';
 
-import { NotYetImplementedError, type ServerProviders, type VisionProviderAdapter } from '../types.ts';
+import { type CompsProviderAdapter, NotYetImplementedError, type ServerProviders, type VisionProviderAdapter } from '../types.ts';
 import { AppIntegrityAttestationAdapter } from './appIntegrity.ts';
 import { R2StorageAdapter } from './r2Storage.ts';
 import { AnthropicVisionAdapter } from './vision/anthropic.ts';
 import { DEFAULT_MODELS, type RealVisionConfig } from './vision/common.ts';
 import { GeminiVisionAdapter } from './vision/gemini.ts';
 import { OpenAIVisionAdapter } from './vision/openai.ts';
+import { CheckedCompsAdapter } from './comps/checkedComps.ts';
+import { createListingSorter } from './comps/listingSorter.ts';
 import { VendorCompsAdapter } from './comps/vendorComps.ts';
 import { AdMobSsvAdapter } from './billing/admob.ts';
 import { RevenueCatBillingAdapter } from './billing/revenuecat.ts';
@@ -53,8 +55,8 @@ export function createFallbackVision(env: ServerEnv): VisionProviderAdapter | nu
 }
 
 /** Price-evidence vendors; any vendor without a key is skipped per query (CompsAPI / Trawl are optional everywhere). */
-export function createCompsAdapter(env: ServerEnv): VendorCompsAdapter {
-  return new VendorCompsAdapter({
+export function createCompsAdapter(env: ServerEnv): CompsProviderAdapter {
+  const vendors = new VendorCompsAdapter({
     scrapingdogKey: env.get('SCRAPINGDOG_API_KEY') ?? '',
     searchapiKey: env.get('SEARCHAPI_API_KEY') ?? '',
     serperKey: env.get('SERPER_API_KEY') ?? '',
@@ -63,6 +65,7 @@ export function createCompsAdapter(env: ServerEnv): VendorCompsAdapter {
     compsapiKey: env.get('COMPSAPI_KEY') ?? '',
     trawlKey: env.get('TRAWL_API_KEY') ?? '',
   });
+  return new CheckedCompsAdapter(vendors, createListingSorter(env));
 }
 
 export function createPushAdapter(env: ServerEnv): ExpoPushAdapter {

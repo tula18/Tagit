@@ -319,3 +319,20 @@ Owner decision: Phase 6 is split into **6A Zero-Card Staging** (`APP_ENV=staging
 - The app reads its own scan row once a second, for up to 30 s, until the scan has prices. The server saves a corrected name before the prices, so the name is final by then. See Value or a new scan stops the check.
 - A corrected name replaces the title, hides "Which model is it?" and shows a short note. The old name stays as a choice under "Not right?". Answers already given are kept.
 - When prices for the (possibly misread) name are already cached, an unsure scan still runs the photo search alone, one Lens call, so it can be corrected.
+
+## Clean listings before pricing (Phase 6A, 2026-12-23)
+- Stage B stays deterministic: the AI check only removes listings by title. It never sees or sets a price, and its result is saved, so the same item keeps the same price until the saved set expires.
+- `LISTING_SORT=on` needs the Anthropic provider and a Haiku 5 fast model; blank = title rules only. Up to 3 small calls side by side per uncached item, about 1.2 s and $0.0005 (measured). They count toward the Anthropic account's limit on requests at the same time; over the limit, the title rules are used and the result is kept 1 day.
+- Thresholds are first guesses: fewer than 3 new prices = a bad search (one retry), bad results are kept 1 day, 4 s limit for the AI check, up to 100 titles.
+- `COMPS_REV` marks checked rows; saved prices without the current number are fetched again. Prices saved under a similar key are reused only for the same model number.
+- /scan-valuate waits up to 10 s (was 6 s) for the prices already being fetched, because the check and the retry add time.
+- Photo-search prices without a clear shekel or US dollar sign are dropped, not guessed.
+
+## Price from the new price in Israel (Phase 6A, 2026-12-23, owner approved)
+- Adds to spec §7.4 step 6; the condition steps, tiers and rounding are unchanged.
+- **Retail ceiling (owner decision 2026-12-23, changes spec §7.4 step 6):** the 0.92 × new limit applies only with new prices from at least 3 different shops, in every region
+  and with the switch on or off. One or two wrong new prices could sink a price before. Still plain arithmetic, no AI. Off = the spec's formula, apart from that ceiling rule.
+- Israel only. Needs a model name and new prices from at least 3 different shops.
+- The shares per type, the weights and the 2× disagreement limit are first values, not tuned on Israeli sales. Table and sources: `docs/PRICING_ENGINE.md` section 5, step 1.
+- The unit's own age is unknown: a 12-year-old washing machine gets the same share as a 2-year-old one unless the condition answers lower it.
+- A price from new prices alone is a valuation, so it uses up a scan or a Price Check like any other.

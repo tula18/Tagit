@@ -24,6 +24,7 @@ import {
   titleKey,
 } from '@tagit/shared/priceCheck/index.ts';
 
+import { newPriceOn } from '../env.ts';
 import { postHandler } from '../fn.ts';
 import { orchestrateComps } from '../scan/comps.ts';
 import { caller, COMPS_TIMEOUT_MS, type ScanDeps } from '../scan/handlers.ts';
@@ -142,13 +143,14 @@ export function createPriceCheckHandler(deps: PriceCheckDeps) {
 
     const stageA = declaredSignals({ key: item.key, category: item.category, title: item.title, catalogMatch: item.source === 'catalog' });
     const ilsPerUsd = await deps.store.fxIlsPerUsd();
+    const useNewPrice = newPriceOn(env);
     // Demand = 30-day sold velocity. With Market off there are no Tagit sales, so Price Check counts every
     // sold comp (vendor + Tagit); with no sold comps at all the app shows "not enough data".
     const soldLast30d = comps.comps.filter((c) => (c.kind === 'tagit_sold' || c.kind === 'sold') && nowMs - Date.parse(c.observedAt) <= 30 * 86_400_000).length;
     const full: Record<PriceCheckCondition, Valuation> = Object.fromEntries(
       PRICE_CHECK_CONDITIONS.map((c) => [
         c,
-        computeValuation({ comps: comps.comps, stageA, answers: conditionAnswers(c), region, currency, ilsPerUsd, nowMs, soldLast30d }),
+        computeValuation({ comps: comps.comps, stageA, answers: conditionAnswers(c), region, currency, ilsPerUsd, nowMs, useNewPrice, soldLast30d }),
       ]),
     ) as Record<PriceCheckCondition, Valuation>;
     const valuations = Object.fromEntries(PRICE_CHECK_CONDITIONS.map((c) => [c, pickValuation(full[c])])) as Record<PriceCheckCondition, PriceCheckValuation>;

@@ -38,6 +38,21 @@ Open problems found while testing. Move an entry to "Fixed" (with the date) once
 
 ## Fixed
 
+- **2026-12-23 · One wrong "new" price could sink a price.** A used price may not exceed 92% of new, and any single new price set that limit: an
+  accessory at ₪99 turned ₪1,000 into ₪90. The limit now needs new prices from at least 3 different shops (owner decision). With 1 or 2 shops there is no limit.
+- **2026-12-23 · The order of the listings could change a price.** The same listings in another order gave ₪1,800 or ₪2,000 in a test. Equal prices are now
+  always put in the same order. Of 14 real items, one moved (iPhone 13, ₪790 to ₪780).
+- **2026-12-23 · Listings without a readable date could crash the price.** If none had one, there was no price at all. They now count half.
+- **2026-12-23 · The scan counter said "1 free" again after a restart.** Only the label was wrong; the server still refused the extra scan.
+  The used guest scan is now remembered on the device. Unit tested; not seen on a device yet (needs a guest with a scan left).
+- **2026-12-23 · Prices sat on the left in Hebrew.** The big price and the prices on listing cards ignored the right-to-left layout.
+  Fixed in `Money.tsx`; seen on the emulator in My Stuff and Price Check (the Price Check picture used sample numbers).
+- **2026-12-23 · Price Check did not say when a price rests on little data.** Only the scan result did. Price Check now shows the same notice.
+- **2026-12-23 · Prices from the wrong listings.** Other models, games, covers and unrelated goods counted as the item, and stayed saved for
+  weeks. See `PRICING_ENGINE.md` section 5, step 0; before and after in `PRICE_COMPARISON.md`. Checked in the app: Aqara Hub M3 went from ₪90 to ₪280.
+- **2026-12-23 · Foreign prices read as shekels.** Photo search returned prices in rupees and Tagit saved ₹24,746 as ₪24,746. Photo-search
+  prices that do not clearly say shekels or US dollars are now dropped. Old saved prices are not used for pricing, but two items
+  (Logitech G502 and G915 TKL) keep a wrong "~₪" hint in the Price Check list until they are priced again.
 - **2026-12-22 · The question sheet kept a misread name after photo search corrected it.** The sheet now updates itself while it is
   open and says "Name updated from photo search". Checked on the emulator against staging with the angled amp photo alone:
   "Kolida KTA-30 Tube Amplifier" became "Jolida JD102B" a few seconds after the sheet opened.

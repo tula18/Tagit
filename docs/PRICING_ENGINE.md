@@ -1,6 +1,6 @@
 # Tagit Price Engine v2 — design proposal (Israel first)
 
-Status: **proposal, not built.** Replaces spec §7.4 step 6 (flat `market_factor` 1.15 on US eBay comps) and the comps
+Status: **partly built** (section 5, steps 0 and 1); the rest is a proposal. Replaces spec §7.4 step 6 (flat `market_factor` 1.15 on US eBay comps) and the comps
 sources feeding it. Everything below stays **deterministic Stage B** (locked): same inputs + same parameter file → same price.
 No LLM decides a price.
 
@@ -57,7 +57,7 @@ the others, as Mercari-style marketplaces do.
 ### Blend & guards (deterministic)
 1. Weights: `w = base[estimator] × matchQuality × min(1, n/5) × 1/(1 + IQR/median)`; base E4 1.3, E2 1.0, E1 0.8, E3 0.5.
 2. `fair = weightedMedian(estimates)`; quick/top from pooled comps as today (p25 / min(p75, 1.35×median)).
-3. Guards: `fair ≤ 0.92 × P_newIL` (locked retail ceiling); `fair ≤ E3 ceiling` when E3 exists;
+3. Guards: `fair ≤ 0.92 × P_newIL` (retail ceiling; since 2026-12-23 only with new prices from 3 shops or more); `fair ≤ E3 ceiling` when E3 exists;
    `fair ≥ floor[category] × P_newIL`.
 4. Confidence = agreement between estimators (spread of the estimates) × total n. Labels: "Market estimate · Active
    listings" / "Limited data" as in the spec.
@@ -123,17 +123,68 @@ records listings by hand; they are used **only offline for tuning**, never shipp
 - Re-run monthly; later replaced by Tagit sold data (spec's "auto-calibrated monthly from Tagit Market sold rows").
 
 ## 5. Build plan (after approval)
-1. `params.il.ts` + retention curves + factor tables (from the Dec 2026 measurements) — shared, unit-tested.
-2. Stage A: optional `release_year`, `launch_price_usd` (schema + prompt + validation).
-3. Collectors: IL dealer-used rows from Serper (free, already fetched); Google Shopping used as the primary foreign source.
-4. Estimators E1–E4 + blend + guards in `computeValuation` (pure functions; existing tests kept, new golden tests).
+0. **Built 2026-12-23: clean listings** (does not change the price formula).
+   - Title rule: the item's model number must be in the listing title, and "Pro", "Max" or "Mini" right after the name is another model. Resale sites in the shopping results do not count as new prices.
+   - AI check (`LISTING_SORT=on`): the fast model reads titles only, never prices, and removes other models, accessories and used units
+     sold as new. If it fails, the title rule alone is used. It gives every title its own letter, in groups of 34. Tested on 7 items, 4 runs
+     each, against a careful answer from the stronger model (which is not perfect either):
+
+     | Way of asking | Wrong listings kept | Good listings dropped | Median time |
+     |---|---|---|---|
+     | List the matching numbers (first version) | 44% | 7% | 1.5 s |
+     | One letter per title, all at once | 17% | 8% | 1.5 s |
+     | One letter per title, groups of 34 (used) | 11% | 7% | 1.2 s |
+     | One letter per title, groups of 20 | 16% | 6% | 1.0 s |
+   - Bad shopping search (fewer than 3 matching new prices): searched once more with the plain name. Still bad, or the AI check failed:
+     saved for 1 day instead of weeks. Prices saved before this are no longer used.
+1. **Built 2026-12-23: price from today's new price in Israel (E1)**, switch `NEW_PRICE_ESTIMATE` (blank = no new-price estimate).
+   - `estimate = middle new price in Israel × the share a used item in good condition keeps`. One price per shop (its lowest), at least 3 shops,
+     and not when the prices are too far apart. Code: `packages/shared/src/pricing/newPrice.ts`.
+   - **Changed from the design above:** no release year and no launch price. Used prices were compared with today's new price for 40 models
+     (US used asking median × 0.85 ÷ US new median). The share hardly depends on the model's age, because the new price has already dropped:
+     iPhone 13 to 16 kept 0.69 to 0.81 with no trend. So there is one share per type and nothing is asked of the AI.
+   - Combined with the used listings as a weighted geometric mean. Weights: used `min(1, n/8) / (1 + spread)`, new `0.8 × min(1, shops/8) / (1 + spread)`,
+     × 0.6 when the share is a guess. Tagit sales push the new-price part out as they reach 10.
+   - No used listings: the new-price estimate alone, range −25% / +30%, shown as limited data.
+   - The two estimates more than 2× apart: shown as limited data, confidence at most 45.
+
+   | Type | Share | Basis (measured share, middle prices) |
+   |---|---|---|
+   | iPhone | 0.60 | 0.62 to 0.81; set lower because the oldest "new" iPhones in the US cost close to used ones |
+   | Other phones | 0.50 | 0.43 to 0.71; same reason |
+   | Mac | 0.70 | 0.68 to 0.85 |
+   | Headphones | 0.45 | 0.36, 0.51 |
+   | Earbuds | 0.30 | 0.24, 0.30 |
+   | Console | 0.52 | 0.41 to 0.64 |
+   | Camera | 0.55 | 0.45 to 0.73 |
+   | Cordless vacuum | 0.45 | 0.36 to 0.52 |
+   | Worn shoes and clothes | 0.30 | 0.22 to 0.34 of the launch price (2 models) |
+   | Computers, gaming gear, audio, robot vacuums, smart home, tools, appliances, furniture, bikes, other | 0.25 to 0.50 | **first guesses** or 1 to 3 weak measurements; they count 40% less |
+
+   **Before launch:** the US used prices behind the measured shares came from eBay (21 Dec), so the licence problem in section 1 applies to
+   them too. Measure the shares again from another source, or tune them on Israeli listings (section 4).
+2. Collectors: IL dealer-used rows from Serper (free, already fetched); Google Shopping used as the primary foreign source.
+3. Estimators E2–E4 + blend + guards in `computeValuation` (pure functions; existing tests kept, new golden tests).
    Antiques path: `item_era` fields, E1 and new-price guards off, own factor, range-only result (after `AI_QUESTIONS.md` is built).
-5. eBay Browse removed from pricing (kept behind a flag for display-only listings, or dropped).
-6. Calibration tool + first tuning on the owner's test set; ASSUMPTIONS.md updated with every parameter's source.
-7. verify:staging extended with an Israeli golden set (iPhone 13, G923, Jolida amp, an appliance, a marked antique, an unmarked old piece).
+4. eBay Browse removed from pricing (kept behind a flag for display-only listings, or dropped).
+5. Calibration tool + first tuning on the owner's test set; ASSUMPTIONS.md updated with every parameter's source.
+6. verify:staging extended with an Israeli golden set (iPhone 13, G923, Jolida amp, an appliance, a marked antique, an unmarked old piece).
 
 ## 6. Decisions needed
 - Approve replacing spec §7.4 step 6 (flat 1.15) with this blend — it changes the spec's pricing method (still deterministic).
 - eBay: drop from pricing (recommended) or keep and ask eBay for written permission.
 - Antiques: range only, no price below 5 matching pieces, and that scan is free — OK?
 - Model facts from the vision model (release year, launch price) with a curated override table — OK?
+
+## Tests
+
+```powershell
+pnpm test:pricing
+```
+Runs offline, free, in seconds: the engine suite, the older unit tests, and the server tests for listing cleanup and Price Check.
+The suite is `packages/shared/src/pricing/engine.test.ts`: one price worked out by hand, 8 whole items with exact prices, junk listings that
+must not move a price, and rules checked on 400 random markets. Its listings are made up; no vendor data is stored in the project.
+On 2026-12-23 the engine was broken on purpose in 19 ways (in a copy) and the suite noticed all 19.
+
+A changed price in the suite must be a decision, not an accident. The suite proves the engine follows its rules; it cannot prove the prices are
+right for Israel. That needs real Israeli used prices (section 4).

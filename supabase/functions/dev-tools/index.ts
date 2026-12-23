@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 
 import { devCatalog, mockComps } from '../_shared/providers/dev/fixtures.ts';
-import { CACHE_TTL_DAYS } from '../_shared/scan/comps.ts';
+import { CACHE_TTL_DAYS, COMPS_REV } from '../_shared/scan/comps.ts';
 
 import { denoEnv } from '../_shared/env.ts';
 import { bearer } from '../_shared/fn.ts';
@@ -134,7 +134,7 @@ async function seedCatalog(): Promise<number> {
         p_gtin: null,
         p_category: item.category,
         p_region: region,
-        p_comps: comps,
+        p_comps: comps.map((c) => ({ ...c, rev: COMPS_REV })),
         p_currency: currency,
         p_median: used.length ? used[Math.floor(used.length / 2)] : null,
         p_ttl_days: CACHE_TTL_DAYS[item.category] ?? 21,

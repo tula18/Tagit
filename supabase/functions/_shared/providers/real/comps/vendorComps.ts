@@ -56,11 +56,21 @@ export class CircuitBreaker {
   }
 }
 
+/** The currency a price text names; null when it names another one (₹, €, CA$ ...), undefined when it names none. */
+export function currencyOf(text: string): 'ILS' | 'USD' | null | undefined {
+  if (/₪|ILS|ש"ח|NIS/i.test(text)) return 'ILS';
+  if (/US\s?\$|USD/i.test(text)) return 'USD';
+  if (/[a-z]\s?\$/i.test(text)) return null;
+  if (text.includes('$')) return 'USD';
+  return /\p{Sc}|\b(Rs|INR|EUR|GBP|AED|SAR|CAD|AUD|CHF|PLN|TRY|JPY|CNY|kr|zł)\b/iu.test(text) ? null : undefined;
+}
+
 /** "₪1,234.90" / "$12.99" / "1.234,50 ₪" → { value, currency } (null when not ILS/USD). */
 export function parseMoney(raw: string | number | null | undefined, fallbackCurrency: 'ILS' | 'USD'): { value: number; currency: 'ILS' | 'USD' } | null {
   if (typeof raw === 'number') return Number.isFinite(raw) && raw > 0 ? { value: raw, currency: fallbackCurrency } : null;
   if (!raw) return null;
-  const currency = /₪|ILS|ש"ח|NIS/i.test(raw) ? 'ILS' : /\$|USD/.test(raw) ? 'USD' : /€|£|EUR|GBP/.test(raw) ? null : fallbackCurrency;
+  const named = currencyOf(raw);
+  const currency = named === undefined ? fallbackCurrency : named;
   if (!currency) return null;
   let digits = raw.replace(/[^\d.,]/g, '');
   // "1.234,50" (EU) vs "1,234.50" (US): the last separator with 2 trailing digits is the decimal one.
@@ -195,13 +205,14 @@ export class VendorCompsAdapter implements CompsProviderAdapter {
   }
 
   // --- Visual search -------------------------------------------------------------------------
-  private lensRows(matches: { title?: string; link?: string; price?: unknown }[], q: CompsQuery, titles: string[]): Comp[] {
-    const cur = q.region === 'IL' ? 'ILS' : 'USD';
+  private lensRows(matches: { title?: string; link?: string; price?: unknown }[], titles: string[]): Comp[] {
     const out: Comp[] = [];
     for (const m of matches.slice(0, 20)) {
       if (m.title && titles.length < 5) titles.push(m.title);
       const p = m.price as { value?: string; extracted_value?: number; currency?: string } | string | undefined;
-      const money = typeof p === 'object' && p ? parseMoney(p.extracted_value ?? p.value ?? null, p.currency === '$' || p.currency === 'USD' ? 'USD' : cur) : parseMoney(p ?? null, cur);
+      // Lens finds shops worldwide: a price whose currency is not named is not guessed (rupees were once read as shekels).
+      const cur = currencyOf(typeof p === 'object' && p ? `${p.currency ?? ''} ${p.value ?? ''}` : String(p ?? ''));
+      const money = cur ? parseMoney(typeof p === 'object' && p ? (p.extracted_value ?? p.value ?? null) : (p ?? null), cur) : null;
       if (m.title && money) {
         out.push({ source: 'lens', kind: 'active_used', title: m.title, price: money.value, shipping: 0, currency: money.currency, condition: null, observedAt: nowIso(), url: m.link ?? null });
       }
@@ -215,7 +226,7 @@ export class VendorCompsAdapter implements CompsProviderAdapter {
     u.searchParams.set('api_key', this.keys.scrapingdogKey);
     u.searchParams.set('url', q.imageUrl);
     const body = (await this.getJson(u.toString(), {}, signal)) as { lens_results?: { title?: string; link?: string; price?: unknown }[]; visual_matches?: { title?: string; link?: string; price?: unknown }[] };
-    return this.lensRows(body.visual_matches ?? body.lens_results ?? [], q, titles);
+    return this.lensRows(body.visual_matches ?? body.lens_results ?? [], titles);
   }
 
   private async lensSearchApi(q: CompsQuery, signal: AbortSignal, titles: string[]): Promise<Comp[]> {
@@ -226,7 +237,7 @@ export class VendorCompsAdapter implements CompsProviderAdapter {
     const body = (await this.getJson(u.toString(), { headers: { authorization: `Bearer ${this.keys.searchapiKey}` } }, signal)) as {
       visual_matches?: { title?: string; link?: string; price?: unknown }[];
     };
-    return this.lensRows(body.visual_matches ?? [], q, titles);
+    return this.lensRows(body.visual_matches ?? [], titles);
   }
 
   // --- Retail ceiling ------------------------------------------------------------------------

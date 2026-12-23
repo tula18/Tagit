@@ -30,7 +30,8 @@ export function mad(values: readonly number[]): number {
  * reproduce the unweighted type-7-like ordering and the result is deterministic.
  */
 export function weightedQuantile(items: readonly Weighted[], q: number): number {
-  const s = items.filter((i) => i.weight > 0).sort((a, b) => a.value - b.value);
+  // Equal values are ordered by weight, so the order the listings arrived in never changes the result.
+  const s = items.filter((i) => i.weight > 0).sort((a, b) => a.value - b.value || a.weight - b.weight);
   if (s.length === 0) throw new RangeError('weighted quantile of empty sample');
   if (s.length === 1) return s[0]!.value;
   const total = s.reduce((acc, i) => acc + i.weight, 0);

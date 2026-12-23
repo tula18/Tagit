@@ -22,6 +22,7 @@
     "test": "pnpm -r --if-present test && pnpm test:deno && pnpm test:db",
     "test:deno": "deno test --config supabase/functions/deno.json --allow-env --allow-read supabase/functions",
     "test:db": "supabase test db",
+    "test:pricing": "node --test --experimental-strip-types --test-reporter=spec packages/shared/src/pricing/*.test.ts packages/shared/src/priceCheck/*.test.ts && deno test --config supabase/functions/deno.json --allow-env --allow-read supabase/functions/_shared/providers/real/comps supabase/functions/_shared/priceCheck",
     "sync:shared": "node scripts/sync-shared.mjs",
     "functions:serve": "supabase functions serve --env-file supabase/functions/.env --no-verify-jwt",
     "seed:market": "deno run --config supabase/functions/deno.json --env-file=.env --allow-env --allow-read --allow-net=127.0.0.1:54321,localhost:54321 supabase/seed/seed_israel_market.ts",

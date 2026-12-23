@@ -91,6 +91,8 @@ export interface ValuationInput {
   nowMs: number;
   /** Israel calibration factor for imported (USD, non-Tagit) comps in IL; default 1.15. */
   marketFactor?: number;
+  /** Israel only: also use today's new price in Israel (newPrice.ts). Absent / false = spec §7.4 as written. */
+  useNewPrice?: boolean;
   /** Count of Tagit Market sales of this canonical_key in the last 30 days (demand). */
   soldLast30d?: number;
 }
@@ -117,6 +119,8 @@ export interface Valuation {
   conditionMultiplier: number;
   /** Comps kept after relevance filter + outlier trim (excludes new_retail). */
   n: number;
+  /** New prices in Israel that went into the estimate; absent = none did. */
+  newPrices?: number;
   iqrRatio: number;
   proof: 'sold' | 'active' | 'limited';
   flags: ValuationFlags;

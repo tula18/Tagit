@@ -1,7 +1,7 @@
 /** VendorCompsAdapter against recorded vendor responses (no network) + orchestrator cache policy. */
 import { assert, assertEquals } from '@std/assert';
 
-import { type CompsStore, orchestrateComps } from '../../../scan/comps.ts';
+import { COMPS_REV, type CompsStore, orchestrateComps } from '../../../scan/comps.ts';
 import type { Comp, CompsQuery } from '../../types.ts';
 import type { FetchLike } from '../vision/common.ts';
 import { CircuitBreaker, parseMoney, VendorCompsAdapter } from './vendorComps.ts';
@@ -67,6 +67,18 @@ Deno.test('lite: Serper retail ceiling (gl=il) + eBay Browse active listings', a
   assertEquals(out.sources.map((s) => s.ok), [true, true]);
 });
 
+Deno.test('photo search: prices in other or unnamed currencies are dropped, their titles are kept', async () => {
+  const prices = [
+    { value: '₹23,496*', extracted_value: 23496, currency: '₹' }, { value: 'CA$90', extracted_value: 90, currency: '$' }, { extracted_value: 500 },
+    { value: '€80', extracted_value: 80, currency: '€' }, { value: '₪678', extracted_value: 678, currency: '₪' }, { value: '$80', extracted_value: 80, currency: '$' },
+  ];
+  const lens = () => Response.json({ visual_matches: [...prices.map((price) => ({ title: 'Aqara Hub M3', price })), { title: 'x', price: 'Rs 900' }, { title: 'y', price: '$75.50' }] });
+  const a = new VendorCompsAdapter(KEYS, recorded({ 'scrapingdog.com': lens }).f);
+  const out = await a.fetchComps(q({ needsVisualSearch: true, imageUrl: 'https://x/y.jpg', parts: ['lens'] }));
+  assertEquals(out.comps.map((x) => [x.price, x.currency]), [[678, 'ILS'], [80, 'USD'], [75.5, 'USD']]);
+  assertEquals(out.lensTitles.length, 5);
+});
+
 Deno.test('full: CompsAPI fails → Trawl fallback; lens only when visual search is needed', async () => {
   const sold = () => Response.json({ results: [{ title: 'PS5 sold', price: 1800, currency: 'ILS', sold_at: '2026-12-01T00:00:00Z' }] });
   const lens = () => Response.json({ visual_matches: [{ title: 'Sony PS5 Slim', price: { extracted_value: 2000, currency: '₪' } }] });
@@ -120,7 +132,7 @@ const DAY = 86_400_000;
 Deno.test('orchestrator: fresh hit, stale-while-revalidate (lite ≤ 2×TTL), full needs sold proof, high-variance top-up', async () => {
   const store = new Store();
   const ad = adapter([c('active_used', 100)]);
-  store.row = { normalizedKey: 'k', compsJson: [c('active_used', 90)], createdAt: new Date(NOW - DAY).toISOString(), expiresAt: new Date(NOW + DAY).toISOString(), match: 'exact' };
+  store.row = { normalizedKey: 'k', compsJson: [{ ...c('active_used', 90), rev: COMPS_REV }], createdAt: new Date(NOW - DAY).toISOString(), expiresAt: new Date(NOW + DAY).toISOString(), match: 'exact' };
   const hit = await orchestrateComps({ adapter: ad, store, query: q(), category: 'gaming', nowMs: NOW });
   assertEquals([hit.cache, ad.calls.length, hit.comps.some((x) => x.kind === 'tagit_sold')], ['hit', 0, true]);
 
@@ -137,6 +149,22 @@ Deno.test('orchestrator: fresh hit, stale-while-revalidate (lite ≤ 2×TTL), fu
   store.row = null;
   await orchestrateComps({ adapter: wide, store, query: q(), category: 'gaming', nowMs: NOW });
   assertEquals(wide.calls.map((x) => x.parts ?? 'all'), ['all', ['sold']], 'IQR/median > 0.5 → sold top-up');
+});
+
+Deno.test('orchestrator: saved prices are ignored when unchecked or of another model; a bad search is kept one day', async () => {
+  const saved = { compsJson: [{ ...c('active_used', 90), rev: COMPS_REV }], createdAt: new Date(NOW - DAY).toISOString(), expiresAt: new Date(NOW + DAY).toISOString() };
+  const run = async (row: Awaited<ReturnType<CompsStore['lookup']>>, weak = false) => {
+    let kept: Parameters<CompsStore['upsert']>[0] | null = null;
+    const store: CompsStore = { lookup: () => Promise.resolve(row), upsert: (x) => ((kept = x), Promise.resolve()), tagitSold: () => Promise.resolve([]) };
+    const ad = { name: 'a', isMock: true, fetchComps: () => Promise.resolve({ comps: [c('active_used', 100)], lensTitles: [], sources: [], weak }) };
+    const r = await orchestrateComps({ adapter: ad, store, query: q({ canonicalKey: 'general|aqara|hub m3|' }), category: 'general', nowMs: NOW });
+    return { cache: r.cache, kept: kept as Parameters<CompsStore['upsert']>[0] | null };
+  };
+  assertEquals((await run({ ...saved, normalizedKey: 'general|aqara|hub m3|black', match: 'trgm' })).cache, 'hit');
+  assertEquals((await run({ ...saved, normalizedKey: 'general|aqara|hub m2|', match: 'trgm' })).cache, 'refreshed');
+  const old = await run({ ...saved, compsJson: [c('active_used', 90)], normalizedKey: 'general|aqara|hub m3|', match: 'exact' });
+  assertEquals([old.cache, old.kept?.ttlDays, old.kept?.comps.map((x) => x.rev)], ['refreshed', 21, [COMPS_REV]]);
+  assertEquals((await run(null, true)).kept?.ttlDays, 1);
 });
 
 Deno.test('no CompsAPI/Trawl key: full tier falls back to eBay active listings (never calls a sold vendor)', async () => {

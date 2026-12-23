@@ -79,7 +79,7 @@ export default function ResultScreen() {
   const usedPhotos = v.marketBlocked ? cleanPhotos.slice(0, 1) : cleanPhotos;
   const conditionText = t(`result.conditions.${val.effectiveCondition}`);
   const flags = s.identify?.flags;
-  const proof = val.proof === 'sold' ? t('result.confidence.sold', { count: val.n }) : val.proof === 'active' ? t('result.confidence.active') : t('result.confidence.limited');
+  const proof = val.proof === 'sold' ? t('result.confidence.sold', { count: val.n }) : val.proof === 'active' ? t('result.confidence.active') : t(val.n === 0 && val.newPrices ? 'result.confidence.newPrice' : 'result.confidence.limited');
   const lit = val.proof === 'sold' ? Math.max(1, Math.round(val.demandScore / 20)) : 0;
   // Market off (States A/B): the Smart Listing Pack is the primary path; Israel → Yad2 first, US → Facebook.
   const firstPack: PackPlatform = v.region === 'US' ? 'facebook' : 'yad2';

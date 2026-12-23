@@ -276,7 +276,7 @@ export interface PriceCheckSuggestion {
 
 export type PriceCheckValuation = Pick<
   Valuation,
-  'status' | 'currency' | 'quickSale' | 'fairPrice' | 'topDollar' | 'demandScore' | 'confidence' | 'n' | 'proof' | 'flags'
+  'status' | 'currency' | 'quickSale' | 'fairPrice' | 'topDollar' | 'demandScore' | 'confidence' | 'n' | 'newPrices' | 'proof' | 'flags'
 >;
 
 export interface PriceCheckUsage {
@@ -309,6 +309,7 @@ export const pickValuation = (v: Valuation): PriceCheckValuation => ({
   demandScore: v.demandScore,
   confidence: v.confidence,
   n: v.n,
+  ...(v.newPrices ? { newPrices: v.newPrices } : {}),
   proof: v.proof,
   flags: v.flags,
 });

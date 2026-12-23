@@ -4,6 +4,7 @@
  * /scan-identify, the Condition Sheet calls /scan-valuate. Module-level store + useSyncExternalStore
  * so the Scan tab and the Result route share one session without prop drilling.
  */
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ScanIdentifyResponse, ScanValuateResponse } from '@tagit/shared/schemas';
 import { itemName } from '@tagit/shared/templates';
 import { randomUUID } from 'expo-crypto';
@@ -170,14 +171,25 @@ export function addPhoto(
   set({ photos: { ...session.photos, [slot]: entry }, identify: null, valuate: null });
 }
 
+const GUEST_USED: ScanSession['lastQuota'] = { source: 'guest', tier: 'lite', charged: true };
+export const GUEST_USED_KEY = 'tagit.guestScanUsed';
+
+/** The guest scan is once per device, so the HUD must not offer "1 free" again after a restart. Label only: the server decides. */
+export async function restoreGuestUsed(): Promise<void> {
+  const used = await AsyncStorage.getItem(GUEST_USED_KEY).catch(() => null);
+  if (used === '1' && !session.lastQuota) set({ lastQuota: GUEST_USED });
+}
+void restoreGuestUsed();
+
 /** Server said the free scans are gone (402): reflect it in the HUD until a paid source exists. */
 export function markQuotaExhausted() {
-  set({ lastQuota: { source: 'guest', tier: 'lite', charged: true } });
+  set({ lastQuota: GUEST_USED });
 }
 
 /** Account changed (sign-in / link / sign-out / delete): the last scan's quota belonged to the old account. */
 export function clearLastQuota() {
   set({ lastQuota: null });
+  void AsyncStorage.removeItem(GUEST_USED_KEY).catch(() => undefined);
 }
 
 export function removePhoto(slot: Slot) {
@@ -303,6 +315,7 @@ export async function valuateScan(answers: [string, string, string], confirmLabe
   const scanId = session.identify?.scanId ?? session.scanId;
   const res = await callFunction<ValuateResult>('scan-valuate', { scan_id: scanId, answers, confirm_label: confirmLabel ?? null }, { attest: true });
   set({ valuate: res, lastQuota: res.quota });
+  if (res.quota?.source === 'guest' && res.quota.charged) void AsyncStorage.setItem(GUEST_USED_KEY, '1').catch(() => undefined);
   return res;
 }
 

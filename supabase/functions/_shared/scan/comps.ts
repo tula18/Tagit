@@ -4,6 +4,7 @@
  * first-party Tagit Market sold listings merged in → cache upsert. Condition-agnostic: the cache key
  * never includes condition, so every condition shares one cached comp set.
  */
+import { hasModelNumber, relevanceQuery } from '@tagit/shared/pricing/relevance.ts';
 import { quantile } from '@tagit/shared/pricing/stats.ts';
 
 import type { Comp, CompsProviderAdapter, CompsQuery } from '../providers/types.ts';
@@ -23,6 +24,10 @@ export const CACHE_TTL_DAYS: Record<string, number> = {
   furniture: 45,
 };
 export const HIGH_VARIANCE_IQR = 0.5;
+/** A bad search is kept for a day, not for the category's weeks. */
+export const WEAK_TTL_DAYS = 1;
+/** Bump to stop using every price set saved before (3 = every listing judged on its own by the AI check). */
+export const COMPS_REV = 3;
 
 export interface CacheRow {
   normalizedKey: string;
@@ -69,7 +74,13 @@ const hasSold = (comps: Comp[]) => comps.some((c) => c.kind === 'sold');
 /** Retail-only sets can't be valued (new prices only cap the range), so they are never cached or served. */
 const hasUsed = (comps: Comp[]) => comps.some((c) => c.kind !== 'new_retail' && c.kind !== 'tagit_sold');
 
-async function fetchFresh(job: CompsJob): Promise<Omit<OrchestratedComps, 'cache' | 'revalidate'>> {
+/** Saved under a similar key: only the same model number counts (Hub M2 prices are not Hub M3 prices). */
+const sameModel = (row: CacheRow, key: string) =>
+  row.match !== 'trgm' || (hasModelNumber(relevanceQuery(row.normalizedKey), key) && hasModelNumber(relevanceQuery(key), row.normalizedKey));
+
+type Fresh = Omit<OrchestratedComps, 'cache' | 'revalidate'> & { weak: boolean };
+
+async function fetchFresh(job: CompsJob): Promise<Fresh> {
   const first = await job.adapter.fetchComps(job.query);
   let comps = first.comps;
   const sources = [...first.sources];
@@ -82,10 +93,10 @@ async function fetchFresh(job: CompsJob): Promise<Omit<OrchestratedComps, 'cache
       sources.push(...sold.sources.map((s) => ({ ...s, name: `${s.name}:variance` })));
     }
   }
-  return { comps, lensTitles: first.lensTitles, sources };
+  return { comps, lensTitles: first.lensTitles, sources, weak: first.weak ?? false };
 }
 
-async function persist(job: CompsJob, comps: Comp[]): Promise<void> {
+async function persist(job: CompsJob, { comps, weak }: Pick<Fresh, 'comps' | 'weak'>): Promise<void> {
   const external = comps.filter((c) => c.kind !== 'tagit_sold');
   if (!hasUsed(external)) return; // e.g. eBay down: don't pin a retail-only set for the whole TTL
   await job.store.upsert({
@@ -93,8 +104,8 @@ async function persist(job: CompsJob, comps: Comp[]): Promise<void> {
     gtin: job.query.gtin,
     category: job.category,
     region: job.query.region,
-    comps: external,
-    ttlDays: CACHE_TTL_DAYS[job.category] ?? 21,
+    comps: external.map((c) => ({ ...c, rev: COMPS_REV })),
+    ttlDays: weak ? WEAK_TTL_DAYS : (CACHE_TTL_DAYS[job.category] ?? 21),
     title: job.title ?? null,
   });
 }
@@ -115,7 +126,7 @@ export async function orchestrateComps(job: CompsJob): Promise<OrchestratedComps
   ]);
 
   const ttlMs = (CACHE_TTL_DAYS[job.category] ?? 21) * DAY;
-  if (cached) {
+  if (cached && sameModel(cached, query.canonicalKey) && cached.compsJson.every((c) => c.rev === COMPS_REV)) {
     const age = nowMs - Date.parse(cached.createdAt);
     const fresh = Date.parse(cached.expiresAt) > nowMs;
     // A lite-only cached set can't serve a full (sold-proof) scan.
@@ -123,12 +134,12 @@ export async function orchestrateComps(job: CompsJob): Promise<OrchestratedComps
     if (satisfies && fresh) return { comps: [...cached.compsJson, ...tagit], ...(await lensOnly(job)), cache: 'hit', revalidate: null };
     if (satisfies && query.tier === 'lite' && age < 2 * ttlMs) {
       // Free: serve stale (≤ 2× TTL) and refresh asynchronously.
-      const revalidate = fetchFresh({ ...job, query: { ...query, needsVisualSearch: false } }).then((r) => persist(job, r.comps)).catch(() => undefined);
+      const revalidate = fetchFresh({ ...job, query: { ...query, needsVisualSearch: false } }).then((r) => persist(job, r)).catch(() => undefined);
       return { comps: [...cached.compsJson, ...tagit], ...(await lensOnly(job)), cache: 'stale', revalidate };
     }
   }
 
-  const fresh = await fetchFresh(job);
-  await persist(job, fresh.comps).catch(() => undefined);
+  const { weak, ...fresh } = await fetchFresh(job);
+  await persist(job, { comps: fresh.comps, weak }).catch(() => undefined);
   return { ...fresh, comps: [...fresh.comps, ...tagit], cache: cached ? 'refreshed' : 'miss', revalidate: null };
 }

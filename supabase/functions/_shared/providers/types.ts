@@ -50,6 +50,8 @@ export interface Comp {
   condition: string | null;
   observedAt: string;
   url: string | null;
+  /** Saved rows only: which version of the listing check they passed (scan/comps.ts COMPS_REV). */
+  rev?: number;
 }
 
 export interface CompsQuery {
@@ -75,6 +77,8 @@ export interface CompsResult {
   /** Vendors that answered / failed (telemetry + cost tracking). */
   /** `error`: short failure reason (HTTP status / timeout / not configured), never a secret. */
   sources: { name: string; ok: boolean; count: number; ms: number; error?: string }[];
+  /** The search went badly (no usable new prices, or the listings could not be checked): keep it only briefly. */
+  weak?: boolean;
 }
 
 export interface CompsProviderAdapter extends AdapterInfo {

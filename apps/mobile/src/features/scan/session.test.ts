@@ -1,8 +1,20 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
 import { ApiError, callFunction } from '@/lib/api';
 import { preparePhoto, uploadPhoto } from '@/lib/scanUpload';
 
 import type { Slot } from './scanLogic';
-import { addPhoto, getScanSession, identifyScan, removePhoto, resetScan, valuateScan } from './session';
+import { addPhoto, clearLastQuota, getScanSession, identifyScan, removePhoto, resetScan, restoreGuestUsed, valuateScan } from './session';
+
+const mockStored = new Map<string, string>();
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  __esModule: true,
+  default: {
+    getItem: jest.fn(async (k: string) => mockStored.get(k) ?? null),
+    setItem: jest.fn(async (k: string, v: string) => void mockStored.set(k, v)),
+    removeItem: jest.fn(async (k: string) => void mockStored.delete(k)),
+  },
+}));
 
 let mockIds = 0;
 jest.mock('expo-crypto', () => ({ randomUUID: () => `scan-${++mockIds}` }));
@@ -259,5 +271,31 @@ describe('a name corrected by photo search', () => {
     await identified('rejected');
     await jest.advanceTimersByTimeAsync(5000);
     expect(mockRow).not.toHaveBeenCalled();
+  });
+});
+
+describe('the used guest scan survives a restart', () => {
+  const guest = { source: 'guest', tier: 'lite', charged: true };
+
+  it('is remembered on the device, and forgotten when the account changes', async () => {
+    call.mockImplementation(async (name) => (name === 'scan-valuate' ? { scanId: 's', quota: guest } : { nonce: 'n' }) as never);
+    await valuateScan(['a', 'b', 'c']);
+    expect(await AsyncStorage.getItem('tagit.guestScanUsed')).toBe('1');
+
+    clearLastQuota();
+    await restoreGuestUsed();
+    expect(getScanSession().lastQuota).toBeNull();
+
+    await AsyncStorage.setItem('tagit.guestScanUsed', '1'); // a fresh start of the app: nothing in memory, the mark on the device
+    await restoreGuestUsed();
+    expect(getScanSession().lastQuota).toEqual(guest);
+    clearLastQuota();
+  });
+
+  it('a paid or monthly scan does not mark it', async () => {
+    call.mockImplementation(async (name) => (name === 'scan-valuate' ? { scanId: 's', quota: { source: 'monthly_free', tier: 'lite', charged: true } } : { nonce: 'n' }) as never);
+    await valuateScan(['a', 'b', 'c']);
+    expect(await AsyncStorage.getItem('tagit.guestScanUsed')).toBeNull();
+    clearLastQuota();
   });
 });

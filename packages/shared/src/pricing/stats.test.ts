@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { mad, median, quantile, trimOutliers, weightedQuantile } from './stats.ts';
-import { IRRELEVANT_TITLE, isRelevantTitle, relevanceQuery, trigramCoverage, trigrams } from './relevance.ts';
+import { IRRELEVANT_TITLE, hasModelNumber, isOtherVersion, isRelevantTitle, modelNumberPattern, relevanceQuery, trigramCoverage, trigrams } from './relevance.ts';
 
 const w = (values: number[], weight = 1) => values.map((value) => ({ value, weight }));
 
@@ -52,6 +52,45 @@ describe('relevance', () => {
     assert.equal(trigramCoverage('sony wh 1000xm5', 'Sony WH-1000XM5 Noise Cancelling Headphones Black'), 1);
     assert.ok(trigramCoverage('sony wh 1000xm5', 'Bose QuietComfort 45') < 0.3);
     assert.equal(trigramCoverage('', 'anything'), 0);
+  });
+
+  it('a title must carry the model number', () => {
+    const cases: [string, string[], string[]][] = [
+      ['audio|jolida|jd102b|', ['Jolida JD102B', 'JOLIDA JD-102B amp', 'Jolida 102B', 'jd 102 b'], ['Jolida JD502B', 'Jolida JD1021B', 'Jolida SJ102Bx']],
+      ['general|aqara|hub m3|', ['Aqara M3 Hub', 'רכזת Aqara Hub M-3'], ['Aqara Hub M2', 'Aqara E1 Zigbee 3.0', 'Aqara M30']],
+      ['audio|sony|wh-1000xm4|', ['Sony WH-1000XM4', 'WH1000XM4/B', 'Sony 1000XM4'], ['Sony WH-1000XM5', 'WF-1000XM45']],
+      ['phones|apple|iphone 13|128gb', ['iPhone 13 128GB', 'אייפון 13', 'iphone13'], ['iPhone 14', 'iPhone 130', 'iPhone 12 from 2013']],
+      ['gaming|sony|playstation 5|', ['PS5 Slim', 'PlayStation 5', 'פלייסטיישן 5'], ['PS4 Pro 500GB', 'PlayStation 4, 5 games']],
+    ];
+    for (const [key, yes, no] of cases) {
+      for (const t of yes) assert.equal(hasModelNumber(t, key), true, `${key} ~ ${t}`);
+      for (const t of no) assert.equal(hasModelNumber(t, key), false, `${key} !~ ${t}`);
+    }
+  });
+
+  it('a version word after the name is another model, unless the item has it', () => {
+    const cases: [string, string, boolean][] = [
+      ['Apple iPhone 13 Pro 128GB', 'phones|apple|iphone 13|128gb', true],
+      ['אייפון 13 פרו', 'phones|apple|iphone 13|128gb', true],
+      ['iPhone 13 Mini', 'phones|apple|iphone 13|', true],
+      ['iPhone 13 128GB, like the Pro', 'phones|apple|iphone 13|', false],
+      ['iPhone 13 Pro 128GB', 'phones|apple|iphone 13 pro|', false],
+      ['iPhone 13 Pro Max', 'phones|apple|iphone 13 pro|', true],
+      ['Sony PS5 Pro 2TB', 'gaming|sony|playstation 5|', true],
+      ['Google Nest Hub Max 10"', 'general|google|nest hub (2nd gen)|', true],
+      ['Google Nest Hub 2nd Gen', 'general|google|nest hub|', false],
+      ['PS5 Pro', 'gaming|sony|playstation 5|pro', false],
+      ['anything pro', 'furniture|||', false],
+      ['x pro', 'a|b|x pro max mini lite ultra|', false],
+    ];
+    for (const [title, key, want] of cases) assert.equal(isOtherVersion(title, key), want, `${title} / ${key}`);
+    assert.equal(isRelevantTitle('Apple iPhone 13 Pro 128GB', 'phones|apple|iphone 13|128gb', false), false);
+  });
+
+  it('sizes, years and families are not model numbers', () => {
+    for (const m of ['nest hub', '600 series', 'macbook air 2020', 'monitor 27in', 'nest hub (2nd gen)', '']) assert.equal(modelNumberPattern(`x|b|${m}|`), null, m);
+    assert.equal(hasModelNumber('MacBook Pro M2', 'computers|apple|macbook pro 14in 2023 m3|'), false);
+    assert.equal(hasModelNumber('anything', 'broken key'), true);
   });
 
   it('relevanceQuery takes brand + model from canonical_key', () => {

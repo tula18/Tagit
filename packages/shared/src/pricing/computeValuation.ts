@@ -3,6 +3,7 @@
  * identical inputs (incl. injected `nowMs` and FX) always produce identical prices.
  */
 import { CONDITION_MULTIPLIER_CAP, FOR_PARTS_MULTIPLIER, claimedConditionFromMultiplier, effectiveCondition } from './effectiveCondition.ts';
+import { newPriceEstimate, onePerShop } from './newPrice.ts';
 import { isRelevantTitle } from './relevance.ts';
 import { type Weighted, quantile, trimOutliers, weightedQuantile } from './stats.ts';
 import type { Comp, CompKind, Currency, Valuation, ValuationInput } from './types.ts';
@@ -13,9 +14,14 @@ export const KIND_WEIGHT: Record<Exclude<CompKind, 'new_retail'>, number> = { ta
 export const ACTIVE_TO_SOLD_RATIO = 0.85;
 export const DEFAULT_MARKET_FACTOR = 1.15;
 export const RETAIL_CEILING = 0.92;
+/** Fewer shops than this set no ceiling: one accessory taken for the item would sink the price (owner decision 2026-12-23). */
+export const MIN_CEILING_SHOPS = 3;
 export const TOP_DOLLAR_MAX = 1.35;
 export const EMPTY_BOX_CAP = 0.15;
 export const MIN_COMPS = 3;
+/** Used listings and the new price point to prices this many times apart: shown as limited data. */
+export const DISAGREE_RATIO = 2;
+export const DISAGREE_MAX_CONFIDENCE = 45;
 const DAY_MS = 86_400_000;
 
 /** Rounding (§7.4 step 7): ILS to ₪50 when ≥ 1000 else ₪10; USD to $5. Never rounds a positive price to 0. */
@@ -41,7 +47,9 @@ function toPoint(c: Comp, input: ValuationInput): Point {
   if (input.region === 'IL' && c.currency === 'USD' && kind !== 'tagit_sold') {
     value *= input.marketFactor ?? DEFAULT_MARKET_FACTOR;
   }
-  const daysOld = Math.max(0, (input.nowMs - Date.parse(c.observedAt)) / DAY_MS);
+  const seen = Date.parse(c.observedAt);
+  // No readable date: counts half, like a listing one half-life old.
+  const daysOld = Number.isNaN(seen) ? RECENCY_HALF_LIFE_DAYS : Math.max(0, (input.nowMs - seen) / DAY_MS);
   const weight = KIND_WEIGHT[kind] * 0.5 ** (daysOld / RECENCY_HALF_LIFE_DAYS);
   return { value, weight, kind };
 }
@@ -70,6 +78,11 @@ export function computeValuation(input: ValuationInput): Valuation {
   const points = trimOutliers(used.map((c) => toPoint(c, input)));
   const n = points.length;
 
+  // Second estimate, Israel only: today's new price × the share a used item keeps.
+  const newPrices = retail.map((c) => toCurrency(c.price + 0.5 * c.shipping, c.currency, currency, input.ilsPerUsd));
+  const shops = onePerShop(retail.map((c, i) => ({ source: c.source, price: newPrices[i]! })));
+  const fromNew = input.useNewPrice && input.region === 'IL' ? newPriceEstimate(shops, a.canonical_key, a.category) : null;
+
   // Step 4 — condition ceiling + answer multipliers / flat deltas.
   const claimed = claimedConditionFromMultiplier(answers.multiplier);
   const condition = effectiveCondition(claimed, a);
@@ -92,7 +105,7 @@ export function computeValuation(input: ValuationInput): Valuation {
   };
 
   const eta = { quickSale: 'quickSale', fairPrice: 'fairPrice', topDollar: 'topDollar' } as const;
-  if (n === 0) {
+  if (n === 0 && !fromNew) {
     return {
       status: 'insufficient_comps',
       currency,
@@ -111,15 +124,29 @@ export function computeValuation(input: ValuationInput): Valuation {
     };
   }
 
-  let p25 = weightedQuantile(points, 0.25);
-  const med = weightedQuantile(points, 0.5);
-  let p75 = weightedQuantile(points, 0.75);
+  let med = n > 0 ? weightedQuantile(points, 0.5) : fromNew!.value;
+  let p25 = n > 0 ? weightedQuantile(points, 0.25) : 0;
+  let p75 = n > 0 ? weightedQuantile(points, 0.75) : 0;
   if (n < MIN_COMPS) {
     // §7.4 step 8: fewer than 3 comps → wider category ballpark around the median.
     p25 = med * 0.75;
     p75 = med * 1.3;
   }
   const iqrRatio = med > 0 ? (p75 - p25) / med : 0;
+  let maxConfidence = 100;
+  if (fromNew && n > 0 && med > 0) {
+    // Weighted geometric mean of both estimates; the spread of the used listings is kept. Real Tagit sales take over as they grow.
+    const usedWeight = Math.min(1, n / 8) / (1 + iqrRatio);
+    const sales = Math.min(1, points.filter((p) => p.kind === 'tagit_sold').length / 10);
+    const newWeight = fromNew.weight * (1 - sales);
+    const gap = fromNew.value / med;
+    const shift = gap ** (newWeight / (usedWeight + newWeight));
+    [p25, med, p75] = [p25 * shift, med * shift, p75 * shift];
+    if (newWeight > 0 && Math.max(gap, 1 / gap) > DISAGREE_RATIO) {
+      flags.limitedData = true;
+      maxConfidence = DISAGREE_MAX_CONFIDENCE;
+    }
+  }
 
   const apply = (q: number) => Math.max(0, q * multiplier * spec + delta);
   let quick = apply(p25);
@@ -134,12 +161,9 @@ export function computeValuation(input: ValuationInput): Valuation {
     topD = Math.min(topD, cap);
   }
 
-  // Step 6 — retail ceiling: p75 ≤ 0.92 × new retail (p25 of new-retail comps).
-  if (retail.length > 0) {
-    const newRetail = quantile(
-      retail.map((c) => toCurrency(c.price + 0.5 * c.shipping, c.currency, currency, input.ilsPerUsd)),
-      0.25,
-    );
+  // Step 6 — retail ceiling: p75 ≤ 0.92 × new retail (p25 of new-retail comps), from 3 shops up.
+  if (shops.length >= MIN_CEILING_SHOPS) {
+    const newRetail = quantile(newPrices, 0.25);
     const ceiling = RETAIL_CEILING * newRetail;
     if (topD > ceiling) {
       flags.retailCapped = true;
@@ -156,7 +180,7 @@ export function computeValuation(input: ValuationInput): Valuation {
 
   const soldWeight = points.filter((p) => p.kind !== 'active_used').reduce((s, p) => s + p.weight, 0);
   const totalWeight = points.reduce((s, p) => s + p.weight, 0);
-  const soldShare = soldWeight / totalWeight; // every kept point has weight > 0
+  const soldShare = totalWeight > 0 ? soldWeight / totalWeight : 0;
 
   return {
     status: 'ok',
@@ -166,10 +190,11 @@ export function computeValuation(input: ValuationInput): Valuation {
     topDollar,
     eta,
     demandScore: demandScore(input.soldLast30d ?? 0),
-    confidence: confidenceScore(n, iqrRatio, soldShare, a.id_confidence),
+    confidence: Math.min(maxConfidence, confidenceScore(n, iqrRatio, soldShare, a.id_confidence)),
     effectiveCondition: condition,
     conditionMultiplier: multiplier,
     n,
+    ...(fromNew ? { newPrices: fromNew.n } : {}),
     iqrRatio,
     proof: n < MIN_COMPS ? 'limited' : soldShare >= 0.5 ? 'sold' : 'active',
     flags,

@@ -158,7 +158,8 @@
     "confidence": {
       "sold": "High confidence · {{count}} real sales",
       "active": "Market estimate · Active listings",
-      "limited": "Market estimate · Limited data"
+      "limited": "Market estimate · Limited data",
+      "newPrice": "Estimate from new prices in Israel"
     },
     "unlockSoldProof": "Unlock real sold proof →",
     "confirmModel": "Confirm exact model",
@@ -614,6 +615,7 @@
     "basedOn": "Based on",
     "soldProof": "{{n}} real sales",
     "activeProof": "{{n}} active listings",
+    "newPrices": "{{n}} new prices in Israel",
     "addAskingHint": "Add the seller's asking price to see if it's a deal.",
     "rateLimited": "Too many checks in a row. Try again in a minute.",
     "failed": "Couldn't check the price",

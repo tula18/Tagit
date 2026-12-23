@@ -12,7 +12,7 @@ import { catalogKey, devCatalog, mockComps, PRICE_CATALOG } from '../providers/d
 import type { MockCompsAdapter, MockVisionAdapter } from '../providers/dev/mockVision.ts';
 import { createServerProviders } from '../providers/index.ts';
 import type { Comp } from '../providers/types.ts';
-import type { CacheRow } from '../scan/comps.ts';
+import { COMPS_REV, type CacheRow } from '../scan/comps.ts';
 import type { ScanStore } from '../scan/store.ts';
 import { type ConsumeResult, createPriceCheckHandler, exactCatalogMatch, type PriceCheckStore } from './handlers.ts';
 
@@ -42,7 +42,7 @@ class Memory implements PriceCheckStore {
     for (const c of CATALOG) {
       this.cache.set(c.key, {
         normalizedKey: c.key,
-        compsJson: mockComps(c.key, 'IL', 'full', NOW).filter((x) => x.kind === 'active_used' || x.kind === 'new_retail'),
+        compsJson: mockComps(c.key, 'IL', 'full', NOW).filter((x) => x.kind === 'active_used' || x.kind === 'new_retail').map((x) => ({ ...x, rev: COMPS_REV })),
         createdAt: new Date(NOW).toISOString(),
         expiresAt: new Date(NOW + 14 * 86_400_000).toISOString(),
         match: 'exact',
@@ -79,9 +79,9 @@ class Memory implements PriceCheckStore {
   }
 }
 
-function setup(opts: { rateOk?: boolean } = {}) {
+function setup(opts: { rateOk?: boolean; env?: Record<string, string> } = {}) {
   const env = loadServerEnv((k) =>
-    ({ APP_ENV: 'dev', SUPABASE_URL: 'http://127.0.0.1:54321', SUPABASE_SERVICE_ROLE_KEY: 'k', DEVICE_KEY_PEPPER: 'pepper', DEV_MOCK_LATENCY_MS: '0' })[k]
+    ({ APP_ENV: 'dev', SUPABASE_URL: 'http://127.0.0.1:54321', SUPABASE_SERVICE_ROLE_KEY: 'k', DEVICE_KEY_PEPPER: 'pepper', DEV_MOCK_LATENCY_MS: '0', ...opts.env })[k]
   );
   const providers = createServerProviders(env);
   const mem = new Memory();
@@ -148,6 +148,21 @@ Deno.test('price-check: catalog key → 3 tiers × 3 conditions, metered, $0 vis
   assertEquals(b.cache, 'hit');
   assertEquals(t.vision.calls.length, 0, 'Stage A never runs');
   assertEquals(outbound, []);
+});
+
+Deno.test('price-check: NEW_PRICE_ESTIMATE=on uses new prices, also when nobody sells it used; off = no price', async () => {
+  const shop = (i: number): Comp => ({ source: `shop ${i}`, kind: 'new_retail', title: 'Apple iPhone 13 128GB', price: 1700, shipping: 0, currency: 'ILS', condition: 'new', observedAt: new Date(NOW).toISOString(), url: null });
+  const run = async (env: Record<string, string>) => {
+    const t = setup({ env });
+    t.mem.cache.clear();
+    t.comps.fetchComps = () => Promise.resolve({ comps: [1, 2, 3, 4].map(shop), lensTitles: [], sources: [] });
+    return (await t.call({ key: IPHONE13, condition: 'good' })).body;
+  };
+  const on = await run({ NEW_PRICE_ESTIMATE: 'on' });
+  assertEquals([on.valuations.good.status, on.valuations.good.n, on.valuations.good.newPrices, on.usage.used], ['ok', 0, 4, 1]);
+  assert(on.valuations.good.fairPrice < 1700 && on.valuations.good.fairPrice > on.valuations.fair.fairPrice);
+  const off = await run({});
+  assertEquals([off.valuations.good.status, off.valuations.good.newPrices, off.usage.used], ['insufficient_comps', undefined, 0]);
 });
 
 Deno.test('price-check: asking price → Deal Verdict (overpriced with counter-offer, steal with savings)', async () => {
